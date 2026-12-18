@@ -71,6 +71,7 @@
 #include "misc_ksym.h"
 #include "misc_proc.h"
 #include "hk_inline.h"
+#include "hk.h"
 #include "hk_cfi.h"
 #include <linux/uaccess.h>
 #include "devtmpfs.h"
