@@ -256,12 +256,20 @@ jobs:
             echo "::error::内核没有走到 QEMU_SMOKE_DONE（panic 或控制台不可用）/ the kernel never reached QEMU_SMOKE_DONE (panic or no console)"
             fail=1
           fi
-          for m in lkm4ctr devtmpfs_lkm macvlan ip6table_nat droid_lkm_pids droid_lkm_cpu uart_guard; do
+          # 必需：所有 KMI 上都能加载的核心模块。
+          # Required: the core modules that load on every KMI.
+          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_pids droid_lkm_cpu; do
             line=$(grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r')
             echo "$m: ${line:-<no result line>}"
             echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
           done
-          for m in vkms mali_nsfix; do
+          # 仅记录：依赖内核配置或厂商符号（例如 uart_get_info 只在厂商内核里、
+          # ip6table_nat 需要特定 netfilter 配置），QEMU 的 GKI 内核缺它们不算回归。
+          # Informational only: these depend on kernel configuration or vendor
+          # symbols (uart_get_info exists only on vendor kernels,
+          # ip6table_nat needs a specific netfilter config), so a miss in QEMU
+          # is not a regression.
+          for m in ip6table_nat uart_guard vkms mali_nsfix; do
             grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r' || true
           done
           exit $fail
