@@ -1092,9 +1092,9 @@ MODULE_PARM_DESC(ctl_route,
 
 static unsigned long __nocfi ctl_hk_resolve_cb(const char *name)
 {
-	if (!kallrecon_klp)
+	if (!kallrecon_klp_fn)
 		return 0;
-	return kallrecon_klp(name);
+	return kallrecon_klp_call(name);
 }
 
 int ctl_hk_init(void)
@@ -1126,7 +1126,7 @@ static int __init droid_lkm_pids_init(void)
 
 	/* KallRecon 初始化 */
 	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp) {
+	if (!klnum_val || !kallrecon_klp_fn) {
 		pids_err("kallsyms recovery failed\n");
 		return -ENODATA;
 	}
@@ -1136,7 +1136,7 @@ static int __init droid_lkm_pids_init(void)
 	ctl_hk_init();
 
 	/* memory 控制器：pids.max 挂在它上面 */
-	mem_ss_addr = kallrecon_klp("memory_cgrp_subsys");
+	mem_ss_addr = kallrecon_klp_call("memory_cgrp_subsys");
 	if (!mem_ss_addr) {
 		pids_err("memory_cgrp_subsys not found\n");
 		return -ENODEV;
@@ -1147,8 +1147,8 @@ static int __init droid_lkm_pids_init(void)
 	 * 5.10 里 cgroup_rm_cftypes 存在但没导出（6.1 才加 EXPORT_SYMBOL_GPL）。
 	 * 解析不到就不安装 cftype，见声明处的注释。
 	 */
-	p_cgroup_rm_cftypes = (void *)kallrecon_klp("cgroup_rm_cftypes");
-	p_cgroup_add_dfl_cftypes = (void *)kallrecon_klp("cgroup_add_dfl_cftypes");
+	p_cgroup_rm_cftypes = (void *)kallrecon_klp_call("cgroup_rm_cftypes");
+	p_cgroup_add_dfl_cftypes = (void *)kallrecon_klp_call("cgroup_add_dfl_cftypes");
 
 	ctl_layout_init();
 

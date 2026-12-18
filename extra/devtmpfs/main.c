@@ -58,7 +58,7 @@ static int __init devtmpfs_lkm_init(void)
 	 * 后续 droid_lkm_misc_sym() 会跳到地址 0。
 	 */
 	find_kallsyms_base();
-	if (!kallrecon_klp) {
+	if (!kallrecon_klp_fn) {
 		pr_err("[devtmpfs_lkm] kallsyms recovery failed, refusing to continue\n");
 		return -ENODATA;
 	}

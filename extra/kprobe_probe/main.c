@@ -36,9 +36,9 @@
  */
 static unsigned long __nocfi probe_resolve_cb(const char *name)
 {
-	if (!kallrecon_klp)
+	if (!kallrecon_klp_fn)
 		return 0;
-	return kallrecon_klp(name);
+	return kallrecon_klp_call(name);
 }
 
 static int probe_hk_init(void)
@@ -50,7 +50,7 @@ static int probe_hk_init(void)
 	int ret;
 
 	find_kallsyms_base();
-	if (!kallrecon_klp)
+	if (!kallrecon_klp_fn)
 		return -ENOENT;
 	ret = hk_init(&cfg);
 	return ret == -EALREADY ? 0 : ret;

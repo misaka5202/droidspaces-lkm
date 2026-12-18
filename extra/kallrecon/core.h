@@ -45,7 +45,14 @@ struct kallrecon_scan_range {
 	unsigned long hi;
 };
 
-extern unsigned long (*kallrecon_klp)(const char *name);
+extern unsigned long (*kallrecon_klp_fn)(const char *name);
+/*
+ * kallsyms_lookup_name is reached through a runtime-resolved pointer, so KCFI
+ * checks the target against the call site's type hash and panics on 5.10/5.15
+ * ("CFI failure (target: kallsyms_lookup_name+0x0/0x1a4)"). Every call goes
+ * through this __nocfi wrapper instead of the pointer.
+ */
+unsigned long kallrecon_klp_call(const char *name);
 #ifdef KALLRECON_MODULE_LOOKUP
 extern unsigned long (*kallrecon_module_klp)(const char *name); /* experimental, may be unstable */
 #endif

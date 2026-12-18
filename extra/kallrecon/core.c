@@ -33,7 +33,12 @@ unsigned long klnum_addr;
 enum layout_v kl_layout = LAYOUT_V2;
 int is_v1_layout;
 
-unsigned long (*kallrecon_klp)(const char *name);
+unsigned long (*kallrecon_klp_fn)(const char *name);
+
+unsigned long __nocfi kallrecon_klp_call(const char *name)
+{
+	return kallrecon_klp_fn ? kallrecon_klp_fn(name) : 0;
+}
 #ifdef KALLRECON_MODULE_LOOKUP
 unsigned long (*kallrecon_module_klp)(const char *name); /* experimental, may be unstable */
 #endif
@@ -71,7 +76,7 @@ static void ks_resolve_klp(void)
 	if (!addr)
 		addr = kallsyms_name_to_addr("kallsyms_lookup_name");
 	if (addr)
-		kallrecon_klp = (unsigned long (*)(const char *))addr;
+		kallrecon_klp_fn = (unsigned long (*)(const char *))addr;
 
 #ifdef KALLRECON_MODULE_LOOKUP
 	if (!kallrecon_module_klp) {
@@ -112,9 +117,9 @@ int kallrecon_retry(void)
 		}
 		ks_done = 1;
 	}
-	if (ks_layout_ready() && !kallrecon_klp)
+	if (ks_layout_ready() && !kallrecon_klp_fn)
 		ks_resolve_klp();
-	ready = kallrecon_klp != NULL;
+	ready = kallrecon_klp_fn != NULL;
 	mutex_unlock(&ks_lock);
 	return ready;
 }

@@ -344,8 +344,8 @@ static void *cpu_ksym(const char *name)
 {
 	unsigned long addr = 0;
 
-	if (kallrecon_klp)
-		addr = kallrecon_klp(name);
+	if (kallrecon_klp_fn)
+		addr = kallrecon_klp_call(name);
 	if (!addr)
 		addr = kallsyms_name_to_addr(name);
 	if (addr && within_module(addr, THIS_MODULE))
@@ -881,7 +881,7 @@ static int __init droid_lkm_cpu_init(void)
 	int ret;
 
 	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp) {
+	if (!klnum_val || !kallrecon_klp_fn) {
 		cpu_err("kallsyms recovery failed\n");
 		return -ENODATA;
 	}

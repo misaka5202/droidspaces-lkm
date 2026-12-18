@@ -68,14 +68,14 @@ int __init droid_nat_shim_resolve(void)
 	int i, miss = 0, hard = 0;
 
 	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp) {
+	if (!klnum_val || !kallrecon_klp_fn) {
 		pr_err("[ip6t-nat-shim] kallsyms recovery failed\n");
 		return -ENODATA;
 	}
 
 	for (i = 0; i < (int)ARRAY_SIZE(syms); i++) {
 		if (!*syms[i].slot)
-			*syms[i].slot = kallrecon_klp(syms[i].name);
+			*syms[i].slot = kallrecon_klp_call(syms[i].name);
 		if (!*syms[i].slot) {
 			pr_warn("[ip6t-nat-shim] unresolved: %s (%s)\n",
 				syms[i].name, syms[i].req ? "required" : "optional");

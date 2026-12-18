@@ -29,7 +29,7 @@
  *
  * 而且它在 kr 初始化完成前是 NULL，必须判空。
  */
-extern unsigned long (*kallrecon_klp)(const char *name);
+extern unsigned long (*kallrecon_klp_fn)(const char *name);
 
 bool __nocfi ctl_read_ptr(unsigned long addr, unsigned long *out)
 {
@@ -64,22 +64,22 @@ static void ctl_probe_resolve(void)
 	if (ctl_probe_tried)
 		return;
 	ctl_probe_tried = true;
-	if (!kallrecon_klp) {
+	if (!kallrecon_klp_fn) {
 		/* kr 还没就绪（find_kallsyms_base 未调用或失败）。留 NULL，
 		 * 调用方拿到 -ENOSYS 后跳过探针。 */
 		return;
 	}
 
-	a = kallrecon_klp("register_kprobe");
+	a = kallrecon_klp_call("register_kprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_reg_kprobe = (void *)a;
-	a = kallrecon_klp("unregister_kprobe");
+	a = kallrecon_klp_call("unregister_kprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_unreg_kprobe = (void *)a;
-	a = kallrecon_klp("register_kretprobe");
+	a = kallrecon_klp_call("register_kretprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_reg_kretprobe = (void *)a;
-	a = kallrecon_klp("unregister_kretprobe");
+	a = kallrecon_klp_call("unregister_kretprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_unreg_kretprobe = (void *)a;
 }
@@ -116,13 +116,13 @@ int __nocfi ctl_anchors_resolve(struct ctl_anchors *a)
 {
 	if (!a)
 		return -EINVAL;
-	if (!kallrecon_klp)
+	if (!kallrecon_klp_fn)
 		return -ENODEV;
 
-	a->subsys = kallrecon_klp("cgroup_subsys");
-	a->init_css = kallrecon_klp("init_css_set");
-	a->dfl_root = kallrecon_klp("cgrp_dfl_root");
-	a->init_task = kallrecon_klp("init_task");
+	a->subsys = kallrecon_klp_call("cgroup_subsys");
+	a->init_css = kallrecon_klp_call("init_css_set");
+	a->dfl_root = kallrecon_klp_call("cgrp_dfl_root");
+	a->init_task = kallrecon_klp_call("init_task");
 
 	if (!a->subsys || !a->init_css || !a->dfl_root || !a->init_task)
 		return -EOPNOTSUPP;

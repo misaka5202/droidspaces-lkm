@@ -35,7 +35,7 @@ extern bool droid_lkm_misc_verbose;
 /* 未导出的内核符号按名字解析, 等价于 kallsyms_lookup_name */
 static inline unsigned long __nocfi droid_lkm_misc_sym(const char *name)
 {
-	return kallrecon_klp(name);
+	return kallrecon_klp_call(name);
 }
 
 /*
