@@ -28,32 +28,20 @@
 #include "hk.h"
 #include "hk_cfi.h"
 #include "hk_kprobe.h"
-#include "kallrecon/core.h"
-
-/*
- * The hk layer resolves every symbol through a callback the consumer
- * installs, and kallrecon_klp is only assigned by find_kallsyms_base() -
- * without it hk_resolve() has nothing to call (see extra/devtmpfs/main.c).
- */
-static unsigned long __nocfi probe_resolve_cb(const char *name)
-{
-	if (!kallrecon_klp_fn)
-		return 0;
-	return kallrecon_klp_call(name);
-}
 
 static int probe_hk_init(void)
 {
+	/*
+	 * No resolver: the hk layer falls back to hk_kprobe_lookup(), which asks
+	 * the kernel's own table walker through a throw-away kprobe. This probe is
+	 * the first module that runs without KallRecon at all.
+	 */
 	static const struct hk_cfg cfg = {
-		.resolve = probe_resolve_cb,
+		.resolve = NULL,
 		.write = NULL,
 	};
-	int ret;
+	int ret = hk_init(&cfg);
 
-	find_kallsyms_base();
-	if (!kallrecon_klp_fn)
-		return -ENOENT;
-	ret = hk_init(&cfg);
 	return ret == -EALREADY ? 0 : ret;
 }
 
