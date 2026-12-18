@@ -71,6 +71,7 @@
 #include "misc_ksym.h"
 #include "misc_proc.h"
 #include "hk_inline.h"
+#include "hk_cfi.h"
 #include "devtmpfs.h"
 
 struct droid_lkm_devtmpfs_ksym {
@@ -721,6 +722,15 @@ int droid_lkm_misc_devtmpfs_init(void)
 	droid_lkm_devtmpfs_internal_type.init_fs_context =
 		droid_lkm_devtmpfs_ks.shmem_init_fs_context;
 	droid_lkm_devtmpfs_internal_type.kill_sb = droid_lkm_devtmpfs_ks.kill_litter_super;
+
+	/*
+	 * init_fs_context / kill_sb are runtime-resolved pointers stored in a
+	 * struct the kernel then calls indirectly, so CFI checks them against
+	 * the type the struct declares and panics on a mismatch (5.10/5.15:
+	 * "CFI failure (target: shmem_init_fs_context+0x0/0x8c)"). The hk
+	 * layer's bypass neutralises that check for these calls.
+	 */
+	hk_cfi_bypass();
 
 	droid_lkm_devtmpfs_mnt = droid_lkm_devtmpfs_mount(
 		&droid_lkm_devtmpfs_internal_type, 0, "devtmpfs", opts);
