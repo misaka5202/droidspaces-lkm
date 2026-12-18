@@ -259,8 +259,12 @@ jobs:
           # 必需：所有 KMI 上都能加载的核心模块。
           # Required: the core modules that load on every KMI.
           for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_pids droid_lkm_cpu; do
-            line=$(grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r')
-            echo "$m: ${line:-<no result line>}"
+            # 内核日志会插进 init 的分行输出里，所以看 RESULT 行及其后两行，
+            # 而不是要求 rc=0 ok 与 RESULT 在同一行。
+            # Kernel log output interleaves with the init's multi-part line,
+            # so look at the RESULT line plus the next two.
+            line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-console.log | head -3 | tr -d '\r')
+            echo "$m: $(echo "$line" | head -1)"
             echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
           done
           # 仅记录：依赖内核配置或厂商符号（例如 uart_get_info 只在厂商内核里、
