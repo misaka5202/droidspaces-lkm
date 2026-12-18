@@ -165,14 +165,16 @@ static void poc_run(void)
 
 static int __init probe_coverage_init(void)
 {
-	char *buf, *p, *tok;
+	/* 静态缓冲：5.10 的 DDK 头里看不到 kfree，这里也不需要堆分配。
+	 * A static buffer: the 5.10 DDK headers do not expose kfree and
+	 * nothing here needs the heap. */
+	static char buf[4096];
+	char *p, *tok;
 	int total = 0, usable = 0, blacklisted = 0, inline_only = 0;
 	int init_ret = probe_hk_init();
 
 	pr_info("KPROBE hk_init=%d\n", init_ret);
-	buf = kstrdup(targets ? targets : "", GFP_KERNEL);
-	if (!buf)
-		return -ENOMEM;
+	strscpy(buf, targets ? targets : "", sizeof(buf));
 
 	for (p = buf; (tok = strsep(&p, ",")); ) {
 		struct hk_kprobe_report rep;
@@ -201,7 +203,6 @@ static int __init probe_coverage_init(void)
 		pr_info("KPROBE %s state=%s reason=%s addr=%lx\n", tok,
 			state_name(rep.state), rep.reason ? rep.reason : "-", rep.addr);
 	}
-	kfree(buf);
 	pr_info("KPROBE summary total=%d usable=%d blacklisted=%d inline=%d\n",
 		total, usable, blacklisted, inline_only);
 
