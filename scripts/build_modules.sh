@@ -647,4 +647,30 @@ fi
   n_syms=$(wc -l < "$SYMFILE" 2>/dev/null || echo 0)
   echo "  [OK] $(printf "$B_MANIFEST" "$(basename "$SYMFILE")" "$n_syms")"
 
+  # ---------------------------------------------------------------------
+  # 符号白名单（P3）
+  #
+  # 清单本身只是给装机诊断用的，但「这个符号从哪来」必须有人回答：清单里
+  # 出现没登记过的符号，说明某个模块又开始静态导入内核私有符号了，而那正是
+  # issue #2/#3/#4 的装机失败来源。所以每个符号都必须在
+  # scripts/symcheck.allow 里出现过。
+  #
+  # The manifest drives the on-device diagnostics, but a symbol that was never
+  # listed means a module went back to importing a private kernel symbol - the
+  # exact cause of the install failures in issues #2/#3/#4. Every symbol has to
+  # be listed in scripts/symcheck.allow.
+  # ---------------------------------------------------------------------
+  ALLOW="$WS/scripts/symcheck.allow"
+  if [ -f "$ALLOW" ]; then
+      _unexpected=$(awk '{print $2}' "$SYMFILE" | sort -u |           grep -vxF -f <(grep -vE '^[[:space:]]*(#|$)' "$ALLOW") || true)
+      if [ -n "$_unexpected" ]; then
+          echo "  [FATAL] 未登记的内核符号 / symbols missing from scripts/symcheck.allow:"
+          echo "$_unexpected" | sed 's/^/    /'
+          echo "  确认目标内核真的导出它之后再加进白名单。"
+          echo "  Add a symbol only after confirming the target kernels export it."
+          exit 1
+      fi
+      echo "  [OK] 符号白名单检查通过 / every symbol is listed in symcheck.allow"
+  fi
+
 exit 0
