@@ -126,6 +126,18 @@ static __nocfi struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type
 	return droid_lkm_devtmpfs_ks.vfs_kern_mount(type, flags, name, data);
 }
 
+/* The same CFI argument as the mount above: these are runtime-resolved
+ * pointers, so the call site cannot match the target's type hash. */
+static __nocfi int droid_lkm_devtmpfs_register(struct file_system_type *type)
+{
+	return droid_lkm_devtmpfs_register(type);
+}
+
+static __nocfi int droid_lkm_devtmpfs_unregister(struct file_system_type *type)
+{
+	return droid_lkm_devtmpfs_unregister(type);
+}
+
 /*
  * hk_cfi_bypass() patches the CFI failure path to a bare return, but the patch
  * is silent when a symbol does not resolve or the text write is refused. Read
@@ -764,7 +776,7 @@ int droid_lkm_misc_devtmpfs_init(void)
 		 * instead of crashing the boot.
 		 */
 		droid_lkm_misc_err("devtmpfs: CFI still enforced, skipping the internal mount self-test\n");
-		err = droid_lkm_devtmpfs_ks.register_filesystem(&droid_lkm_devtmpfs_type);
+		err = droid_lkm_devtmpfs_register(&droid_lkm_devtmpfs_type);
 		if (err) {
 			droid_lkm_misc_err("devtmpfs: register failed: %d\n", err);
 			return err;
@@ -797,7 +809,7 @@ int droid_lkm_misc_devtmpfs_init(void)
 	}
 
 	if (droid_lkm_devtmpfs_probe_only == 2) {
-		err = droid_lkm_devtmpfs_ks.register_filesystem(&droid_lkm_devtmpfs_type);
+		err = droid_lkm_devtmpfs_register(&droid_lkm_devtmpfs_type);
 		if (err) {
 			droid_lkm_misc_err("devtmpfs: PROBE2 register failed: %d\n", err);
 			droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
@@ -820,7 +832,7 @@ int droid_lkm_misc_devtmpfs_init(void)
 	}
 	droid_lkm_misc_info("devtmpfs: root ok (%px), continuing\n", droid_lkm_devtmpfs_mnt->mnt_root);
 
-	err = droid_lkm_devtmpfs_ks.register_filesystem(&droid_lkm_devtmpfs_type);
+	err = droid_lkm_devtmpfs_register(&droid_lkm_devtmpfs_type);
 	if (err) {
 		droid_lkm_misc_err("devtmpfs: register failed: %d\n", err);
 		droid_lkm_misc_report("devtmpfs", "unsupported", "register failed");
@@ -883,7 +895,7 @@ out_unmount:
 	}
 out_unregister:
 	if (droid_lkm_devtmpfs_registered) {
-		droid_lkm_devtmpfs_ks.unregister_filesystem(&droid_lkm_devtmpfs_type);
+		droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
 		droid_lkm_devtmpfs_registered = false;
 	}
 	return err;
@@ -944,7 +956,7 @@ int droid_lkm_misc_devtmpfs_release(void)
 	}
 
 	if (droid_lkm_devtmpfs_registered) {
-		int err = droid_lkm_devtmpfs_ks.unregister_filesystem(&droid_lkm_devtmpfs_type);
+		int err = droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
 
 		if (err) {
 			mutex_unlock(&droid_lkm_devtmpfs_lock);
@@ -995,7 +1007,7 @@ void droid_lkm_misc_devtmpfs_exit(void)
 
 	if (droid_lkm_devtmpfs_registered) {
 		/* reaching exit means no mount is left, this only reports a never registered type */
-		err = droid_lkm_devtmpfs_ks.unregister_filesystem(&droid_lkm_devtmpfs_type);
+		err = droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
 		if (err)
 			droid_lkm_misc_warn("devtmpfs: unregister: %d\n", err);
 		droid_lkm_devtmpfs_registered = false;
