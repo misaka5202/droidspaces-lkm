@@ -35,6 +35,17 @@ int is_v1_layout;
 
 unsigned long (*kallrecon_klp_fn)(const char *name);
 
+/*
+ * Install-time override, the second of the three resolution paths: the module
+ * installer can read the address out of /proc/kallsyms (root can see real
+ * addresses there) and pass it as a module parameter. 0 means "discover it in
+ * the kernel". Only the top kernel address window is accepted, so a typo
+ * cannot turn into a jump into userspace.
+ */
+unsigned long kallrecon_klp_addr;
+module_param_named(klp_addr, kallrecon_klp_addr, ulong, 0444);
+MODULE_PARM_DESC(klp_addr, "address of kallsyms_lookup_name (0 = discover in kernel)");
+
 unsigned long __nocfi kallrecon_klp_call(const char *name)
 {
 	return kallrecon_klp_fn ? kallrecon_klp_fn(name) : 0;
@@ -63,6 +74,15 @@ static int ks_discover_once(void)
 static void ks_resolve_klp(void)
 {
 	unsigned long addr = 0;
+
+	/* install-time override first, see kallrecon_klp_addr */
+	if (kallrecon_klp_addr) {
+		if (kallrecon_klp_addr >= 0xffff000000000000UL)
+			addr = kallrecon_klp_addr;
+		else
+			ks_dbg("[kallrecon] klp_addr %lx rejected\n",
+			       kallrecon_klp_addr);
+	}
 
 #ifdef KALLRECON_FAST_BOOT
 	/* only linear (no seqs) kernels need the walk, the seqs
