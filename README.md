@@ -716,12 +716,13 @@ Deployment notes for a Wayland desktop over anland:
 
 ## 12. Build & module layout
 
-Two workflows, deliberately separate:
+Three workflows, deliberately separate:
 
 | Workflow | Trigger | Publishes? |
 |---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | push to `master`, pull request, manual | No — artifacts only. Builds **one** KMI by default (`android14-6.1`); pass `full_matrix: true` for all seven |
 | [`release.yml`](.github/workflows/release.yml) | tag `vX.Y.Z`, manual with a tag | Yes — **pre-release only** |
+| [`qemu.yml`](.github/workflows/qemu.yml) | manual | No — boots one KMI's modules in QEMU, uploads the console log and `kprobe-coverage.txt` |
 
 Both call the reusable [`build.yml`](.github/workflows/build.yml), which only
 compiles and packages. Keeping publishing out of CI means a green check can

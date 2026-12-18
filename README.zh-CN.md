@@ -622,12 +622,13 @@ anland 桌面部署记录：[ANLAND-DEPLOY.zh-CN.md](docs/ANLAND-DEPLOY.zh-CN.md
 
 ## 12. 构建与发布
 
-两个工作流，**刻意分开**：
+三个工作流，**刻意分开**：
 
 | 工作流 | 触发 | 是否发布 |
 |---|---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | push 到 master、PR、手动 | 否，只留 artifact。**默认只编一个 KMI**（android14-6.1），要全量传 `full_matrix: true` |
 | [`release.yml`](.github/workflows/release.yml) | 打 tag `vX.Y.Z`、手动指定 tag | 是，**只发预览版** |
+| [`qemu.yml`](.github/workflows/qemu.yml) | 手动 | 否，在 QEMU 里启动某个 KMI 的模块，上传串口日志与 `kprobe-coverage.txt` |
 
 两者都调用可复用的
 [`build.yml`](.github/workflows/build.yml)，
