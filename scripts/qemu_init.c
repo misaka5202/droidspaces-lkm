@@ -34,6 +34,26 @@ typedef long s64;
 
 static unsigned char modbuf[MODBUF_SIZE];
 
+/* The compiler may emit calls to these even in freestanding code. */
+void *memset(void *d, int c, unsigned long n)
+{
+	unsigned char *p = d;
+
+	while (n--)
+		*p++ = (unsigned char)c;
+	return d;
+}
+
+void *memcpy(void *d, const void *s, unsigned long n)
+{
+	unsigned char *dp = d;
+	const unsigned char *sp = s;
+
+	while (n--)
+		*dp++ = *sp++;
+	return d;
+}
+
 static long sc5(long n, long a, long b, long c, long d, long e)
 {
 	register long x8 __asm__("x8") = n;

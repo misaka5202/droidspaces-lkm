@@ -182,5 +182,60 @@ ui_print "- ${M_PACKAGES}"
 ui_print "  5.x: https://github.com/misaka5202/Droidspaces-rootfs-Desktop-builder"
 ui_print "  6.x: https://github.com/misaka5202/droidspaces-anland6-rootfs"
 
+# ---------------------------------------------------------------------------
+# lkm/ 候选与安装时试加载
+#
+# 按本机 KMI 从 ko/ 里挑一组候选放进 lkm/，主模块改名 droidspaces_core.ko，
+# 依次尝试 ksud insmod → lkm/lkmloader → insmod。只报告结果，不阻断安装：
+# 开机时 service.sh 用同一套 KMI 逻辑会再试一次。
+#
+# lkm/ candidate set and an install-time load attempt. Candidates for this
+# device's KMI are copied to lkm/, the main module is renamed to
+# droidspaces_core.ko and loaded via ksud insmod, then lkm/lkmloader, then
+# insmod. The result is reported but never aborts the install: service.sh
+# retries at boot with the same KMI logic.
+# ---------------------------------------------------------------------------
+[ -f "$MODPATH/kmi.sh" ] && . "$MODPATH/kmi.sh"
+INSTALL_KMI=""
+command -v dsl_detect_kmi >/dev/null 2>&1 && INSTALL_KMI=$(KREL="$KREL" dsl_detect_kmi 2>/dev/null)
+ui_print "- $(msg "$M_LKM_KMI" "${INSTALL_KMI:-unknown}")"
+
+if [ -n "$INSTALL_KMI" ] && [ -d "$MODPATH/ko" ]; then
+    LKM_DIR="$MODPATH/lkm"
+    rm -rf "$LKM_DIR"
+    mkdir -p "$LKM_DIR"
+    for _m in lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_pids droid_lkm_cpu uart_guard mali_nsfix vkms; do
+        _src="$MODPATH/ko/$_m-$INSTALL_KMI.ko"
+        [ -f "$_src" ] && cp "$_src" "$LKM_DIR/"
+    done
+    if [ ! -f "$LKM_DIR/lkm4ctr-$INSTALL_KMI.ko" ]; then
+        ui_print "! $(msg "$M_LKM_NO_CANDIDATE" "$INSTALL_KMI")"
+    elif grep -q '^lkm4ctr ' /proc/modules 2>/dev/null; then
+        mv "$LKM_DIR/lkm4ctr-$INSTALL_KMI.ko" "$LKM_DIR/droidspaces_core.ko"
+        ui_print "- $M_LKM_ALREADY"
+    else
+        mv "$LKM_DIR/lkm4ctr-$INSTALL_KMI.ko" "$LKM_DIR/droidspaces_core.ko"
+        _ko="$LKM_DIR/droidspaces_core.ko"
+        _loaded=0
+        if command -v ksud >/dev/null 2>&1; then
+            _out=$(timeout 20 ksud insmod "$_ko" 2>&1) && _loaded=1
+            [ "$_loaded" -eq 1 ] || ui_print "  [!] ksud insmod: $_out"
+        fi
+        if [ "$_loaded" -eq 0 ] && [ -x "$LKM_DIR/lkmloader" ]; then
+            _out=$(timeout 20 "$LKM_DIR/lkmloader" "$_ko" 2>&1) && _loaded=1
+            [ "$_loaded" -eq 1 ] || ui_print "  [!] lkmloader: $_out"
+        fi
+        if [ "$_loaded" -eq 0 ]; then
+            _out=$(timeout 20 insmod "$_ko" 2>&1) && _loaded=1
+            [ "$_loaded" -eq 1 ] || ui_print "  [!] insmod: $_out"
+        fi
+        if [ "$_loaded" -eq 1 ]; then
+            ui_print "- $M_LKM_LOAD_OK"
+        else
+            ui_print "! $M_LKM_LOAD_FAIL"
+        fi
+    fi
+fi
+
 ui_print "${M_REBOOT_AFTER}"
 ui_print " "

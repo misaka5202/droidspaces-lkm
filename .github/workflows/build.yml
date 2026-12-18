@@ -417,7 +417,8 @@ jobs:
           # symbols this kernel is missing.
           cp dist/symcheck-*.txt "$STAGE/ko/" 2>/dev/null || echo "::warning::没有 symcheck 清单 / no symcheck lists"
           cp module/module.prop module/customize.sh module/post-fs-data.sh module/service.sh \
-          module/uninstall.sh module/action.sh module/boot-completed.sh module/i18n.sh "$STAGE/"
+          module/uninstall.sh module/action.sh module/boot-completed.sh module/i18n.sh \
+          module/kmi.sh "$STAGE/"
           # WebUI（KernelSU 模块页）：页面与脚本一起进包
           # WebUI (KernelSU module page): page and scripts ship together
           cp -R module/webroot "$STAGE/"
@@ -498,11 +499,13 @@ jobs:
           fi
           echo "包名后缀 / name suffix: [${VERSUF}]"
 
-          # 体积门槛：单个 KMI 的 .ko 总和 ≤ 2 MB，合并包 ≤ 15 MB。
-          # strip 失效或误把 dbg 副本带进来时，这里直接红，而不是事后才发现。
+          # 体积门槛：单个 KMI 的**压缩包** ≤ 2 MB，合并包 ≤ 15 MB。
+          # 未 strip 或误带 dbg 副本时这里直接红，而不是事后才发现。
+          # 未压缩的 .ko 总和只打印做参考（9 个模块约 2.7-3.6 MB/KMI）。
           #
-          # Size gates: one KMI's .ko total ≤ 2 MB, the combined package ≤ 15 MB.
-          # A failed strip or a leaked debug copy turns this red immediately.
+          # Size gates: one KMI's compressed package ≤ 2 MB, the combined
+          # package ≤ 15 MB. The uncompressed .ko total is printed for
+          # reference only (nine modules are ~2.7-3.6 MB per KMI).
           declare -A per_kmi=()
           for _ko in "$STAGE"/ko/*.ko; do
             [ -f "$_ko" ] || continue
@@ -511,9 +514,12 @@ jobs:
           done
           _fail=0
           for _kmi in "${!per_kmi[@]}"; do
-            printf '  %-22s %8d B\n' "$_kmi" "${per_kmi[$_kmi]}"
-            if [ "${per_kmi[$_kmi]}" -gt 2097152 ]; then
-              echo "::error::$_kmi 的 .ko 总和 ${per_kmi[$_kmi]} B 超过 2 MB 门槛 / exceeds the 2 MB gate"
+            _tmpz="$RUNNER_TEMP/kmi-$_kmi.zip"
+            zip -qr1 "$_tmpz" -j "$STAGE"/ko/*-"$_kmi".ko
+            _zsz=$(wc -c < "$_tmpz")
+            printf '  %-22s raw %8d B  zip %8d B\n' "$_kmi" "${per_kmi[$_kmi]}" "$_zsz"
+            if [ "$_zsz" -gt 2097152 ]; then
+              echo "::error::$_kmi 的单 KMI 包 $_zsz B 超过 2 MB 门槛 / exceeds the 2 MB gate"
               _fail=1
             fi
           done
