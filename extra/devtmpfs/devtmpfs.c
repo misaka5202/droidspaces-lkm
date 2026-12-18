@@ -72,6 +72,7 @@
 #include "misc_proc.h"
 #include "hk_inline.h"
 #include "hk_cfi.h"
+#include <linux/uaccess.h>
 #include "devtmpfs.h"
 
 struct droid_lkm_devtmpfs_ksym {
@@ -122,6 +123,28 @@ static __nocfi struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type
                                                          void *data)
 {
 	return droid_lkm_devtmpfs_ks.vfs_kern_mount(type, flags, name, data);
+}
+
+/*
+ * hk_cfi_bypass() patches the CFI failure path to a bare return, but the patch
+ * is silent when a symbol does not resolve or the text write is refused. Read
+ * the instruction back: a mounted self-test on a kernel that still enforces
+ * CFI panics instead of failing, so this has to be an answer and not a hope.
+ */
+static bool droid_lkm_devtmpfs_cfi_off(void)
+{
+	const u32 ret = 0xd65f03c0;
+	unsigned long fn;
+	u32 insn = 0;
+
+	fn = hk_resolve("__cfi_slowpath_diag");
+	if (!fn)
+		fn = hk_resolve("__cfi_check_fail");
+	if (!fn)
+		return false;
+	if (copy_from_kernel_nofault(&insn, (void *)fn, sizeof(insn)))
+		return false;
+	return insn == ret;
 }
 
 static struct task_struct *droid_lkm_devtmpfs_thread;
@@ -731,6 +754,24 @@ int droid_lkm_misc_devtmpfs_init(void)
 	 * layer's bypass neutralises that check for these calls.
 	 */
 	hk_cfi_bypass();
+	if (!droid_lkm_devtmpfs_cfi_off()) {
+		/*
+		 * The bypass did not take: on 5.10/5.15 the kernel still checks the
+		 * runtime-resolved callbacks and the mount below panics
+		 * ("CFI failure (target: shmem_init_fs_context)"). Droidspaces only
+		 * needs the registered filesystem, so degrade to the probe=2 path
+		 * instead of crashing the boot.
+		 */
+		droid_lkm_misc_err("devtmpfs: CFI still enforced, skipping the internal mount self-test\n");
+		err = droid_lkm_devtmpfs_ks.register_filesystem(&droid_lkm_devtmpfs_type);
+		if (err) {
+			droid_lkm_misc_err("devtmpfs: register failed: %d\n", err);
+			return err;
+		}
+		droid_lkm_devtmpfs_registered = true;
+		droid_lkm_misc_info("devtmpfs: registered as \"devtmpfs\" (mount self-test skipped)\n");
+		return 0;
+	}
 
 	droid_lkm_devtmpfs_mnt = droid_lkm_devtmpfs_mount(
 		&droid_lkm_devtmpfs_internal_type, 0, "devtmpfs", opts);
