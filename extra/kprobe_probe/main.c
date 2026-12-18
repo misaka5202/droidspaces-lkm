@@ -24,7 +24,36 @@
 #include <linux/sched.h>
 #include <linux/string.h>
 
+#include "hk.h"
 #include "hk_kprobe.h"
+#include "kallrecon/core.h"
+
+/*
+ * The hk layer resolves every symbol through a callback the consumer
+ * installs, and kallrecon_klp is only assigned by find_kallsyms_base() -
+ * without it hk_resolve() has nothing to call (see extra/devtmpfs/main.c).
+ */
+static unsigned long __nocfi probe_resolve_cb(const char *name)
+{
+	if (!kallrecon_klp)
+		return 0;
+	return kallrecon_klp(name);
+}
+
+static int probe_hk_init(void)
+{
+	static const struct hk_cfg cfg = {
+		.resolve = probe_resolve_cb,
+		.write = NULL,
+	};
+	int ret;
+
+	find_kallsyms_base();
+	if (!kallrecon_klp)
+		return -ENOENT;
+	ret = hk_init(&cfg);
+	return ret == -EALREADY ? 0 : ret;
+}
 
 /*
  * The target list is generated at build time (CI writes targets.h) instead of
@@ -134,7 +163,9 @@ static int __init probe_coverage_init(void)
 {
 	char *buf, *p, *tok;
 	int total = 0, usable = 0, blacklisted = 0, inline_only = 0;
+	int init_ret = probe_hk_init();
 
+	pr_info("KPROBE hk_init=%d\n", init_ret);
 	buf = kstrdup(targets ? targets : "", GFP_KERNEL);
 	if (!buf)
 		return -ENOMEM;
