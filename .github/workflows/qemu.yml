@@ -148,6 +148,16 @@ jobs:
           wc -c /tmp/probe/targets.h
           make -C "$KDIR" M=/tmp/probe modules -j"$(nproc)" 2>&1 | tail -n 30
           ls -la /tmp/probe/kprobe_probe.ko
+          # 反汇编确认 __nocfi 是否真的去掉了 KCFI 检查（blr 之前不应有 hash 比较）。
+          # Disassemble the wrappers: a KCFI check compares the target's hash
+          # right before the indirect branch, so a clean blr means __nocfi took.
+          echo "=== kallrecon_klp_call ==="
+          llvm-objdump -d /tmp/probe/kprobe_probe.ko | sed -n '/<kallrecon_klp_call>:/,/^$/p' || true
+          for _f in "$GITHUB_WORKSPACE"/out/devtmpfs_lkm-*.ko; do
+            [ -f "$_f" ] || continue
+            echo "=== $(basename "$_f"): droid_lkm_devtmpfs_register ==="
+            llvm-objdump -d "$_f" | sed -n '/<droid_lkm_devtmpfs_register>:/,/^$/p' || true
+          done
 
       - name: Build init and initramfs
         run: |
