@@ -419,6 +419,43 @@ fi
 
 
 # ---------------------------------------------------------------------------
+# 产物瘦身：只留 -g 去掉的调试信息
+#
+# .ko 体积的大头是 debug_info：实测 devtmpfs_lkm.ko 1,294,032 B -> 186,536 B
+# （-85.6%）。它不是加载所必需的，却让单 KMI 包 8-10 MB、合并包 64.8 MB。
+#
+# 用 -g 而不是 --strip-unneeded：保留 .symtab，后面的符号自检（nm -u）、
+# 重定位审计（readelf -r）和 symcheck 清单都还要用它；两者只差约 3%。
+#
+# LKM_KEEP_DBG=1 时另存一份未 strip 的调试副本（扩展名 .ko.debug，
+# 不会被 *.ko 的 glob 和打包的 find -name '*.ko' 捡到）。
+# ---------------------------------------------------------------------------
+strip_products() {
+    local ko tool before after
+    tool=""
+    for c in llvm-strip strip; do
+        command -v "$c" >/dev/null 2>&1 && { tool="$c"; break; }
+    done
+    if [ -z "$tool" ]; then
+        warn "no strip tool (llvm-strip/strip) in PATH; shipping unstripped .ko"
+        return 0
+    fi
+    log "=== strip @ $KMI (tool: $tool) ==="
+    for ko in "$OUT"/*-"$KMI".ko; do
+        [ -f "$ko" ] || continue
+        before=$(wc -c < "$ko")
+        if [ "${LKM_KEEP_DBG:-0}" = "1" ]; then
+            mkdir -p "$OUT/dbg"
+            cp "$ko" "$OUT/dbg/$(basename "$ko" .ko).ko.debug"
+        fi
+        "$tool" -g "$ko"
+        after=$(wc -c < "$ko")
+        echo "  [STRIP] $(basename "$ko"): $before -> $after"
+    done
+}
+strip_products
+
+# ---------------------------------------------------------------------------
 # 产物符号自检
 #
 # 装了才知道缺符号是最贵的失败方式：用户装完只看到一句

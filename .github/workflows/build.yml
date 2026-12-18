@@ -182,6 +182,14 @@ jobs:
             vm=$(modinfo -F vermagic "$f" 2>/dev/null || strings "$f" | grep -m1 'vermagic=' | sed 's/vermagic=//')
             echo "  vermagic : $vm"
             echo "  大小     : $(du -h "$f" | cut -f1)"
+            # 体积门禁: debug_info 曾让单模块 8-10 MB、合并包 64.8 MB。
+            # build_modules.sh 的 strip_products 用 llvm-strip -g 去掉它;
+            # 超过 4 MB 说明 strip 没跑到, 直接让这一格红。
+            sz=$(wc -c < "$f")
+            if [ "$sz" -gt 4194304 ]; then
+              echo "  ::error::$n 未 strip (${sz} B > 4 MiB), 检查 build_modules.sh 的 strip_products"
+              FAIL=1
+            fi
             # struct module 尺寸: 设备上厂商 ko 统一 1088 (0x440)
             tm=$(readelf -SW "$f" 2>/dev/null | awk '/this_module/{print $6; exit}')
             if [ -n "$tm" ]; then
