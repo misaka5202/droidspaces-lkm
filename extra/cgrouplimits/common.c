@@ -10,6 +10,7 @@
 #include <linux/cgroup.h>
 #include <linux/kernfs.h>
 #include <linux/uaccess.h>
+#include "hk.h"
 #include <linux/errno.h>
 #include <asm/rwonce.h>
 
