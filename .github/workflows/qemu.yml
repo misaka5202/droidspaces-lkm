@@ -55,6 +55,15 @@ jobs:
                  https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr 2>/dev/null; then
             git clone --depth=1 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr
           fi
+          echo ">>> upstream HEAD: $(git -C /tmp/lkm4ctr rev-parse --short HEAD)"
+          # 本地补丁 (若有) / local patches, if any
+          if [ -d "$GITHUB_WORKSPACE/patches" ]; then
+            for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
+              [ -f "$p" ] || continue
+              echo ">>> 应用 / applying $(basename "$p")"
+              git -C /tmp/lkm4ctr apply -v "$p"
+            done
+          fi
 
       - name: Compile modules
         env:
