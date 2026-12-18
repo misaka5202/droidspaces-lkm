@@ -184,9 +184,21 @@ static void join(char *dst, const char *a, const char *b)
 static long load_one(const char *name)
 {
 	char path[NAME_MAX + 8];
+	char file[NAME_MAX];
+	const char *params = "";
 	long fd, size, got = 0, rc;
+	int i = 0;
 
-	join(path, "/mods/", name);
+	/* "name.ko:param=value,param2" - the tail is handed to init_module */
+	while (name[i] && name[i] != ':' && i < NAME_MAX - 1) {
+		file[i] = name[i];
+		i++;
+	}
+	file[i] = 0;
+	if (name[i] == ':')
+		params = name + i + 1;
+
+	join(path, "/mods/", file);
 	fd = sc5(SYS_OPENAT, AT_FDCWD, (long)path, O_RDONLY, 0, 0);
 	if (fd < 0)
 		return fd;
@@ -206,7 +218,7 @@ static long load_one(const char *name)
 	sc5(SYS_CLOSE, fd, 0, 0, 0, 0);
 	if (got != size)
 		return -5; /* -EIO */
-	rc = sc5(SYS_INIT_MODULE, (long)modbuf, got, (long)"", 0, 0);
+	rc = sc5(SYS_INIT_MODULE, (long)modbuf, got, (long)params, 0, 0);
 	return rc;
 }
 

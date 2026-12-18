@@ -120,6 +120,23 @@ jobs:
           fi
           ls -la "$GITHUB_WORKSPACE/qemu-out/Image"
 
+      - name: Build kprobe coverage probe
+        # 失败不阻断：先看 QEMU 启动本身的结论，探针的编译错误在日志里同样可见。
+        # Not fatal: the boot result is the primary signal, probe compile
+        # errors are still visible in the log.
+        continue-on-error: true
+        env:
+          KMI: ${{ inputs.kmi }}
+        run: |
+          set -euxo pipefail
+          KDIR="/opt/ddk/kdir/$KMI"
+          rm -rf /tmp/probe && mkdir -p /tmp/probe
+          cp -r "$GITHUB_WORKSPACE/extra/hk" /tmp/probe/hk
+          cp -r "$GITHUB_WORKSPACE/extra/devtmpfs/kallrecon" /tmp/probe/kallrecon
+          cp "$GITHUB_WORKSPACE"/extra/kprobe_probe/* /tmp/probe/
+          make -C "$KDIR" M=/tmp/probe modules -j"$(nproc)" 2>&1 | tail -n 30
+          ls -la /tmp/probe/kprobe_probe.ko
+
       - name: Build init and initramfs
         run: |
           set -euxo pipefail
@@ -145,6 +162,19 @@ jobs:
             esac
             cp "$f" "$MODS/$p-$n"
           done
+
+          # kprobe 覆盖探针：从源码里的 hook 目标生成参数列表，文件名里
+          # ":" 之后的部分由 qemu_init.c 作为模块参数传入。
+          #
+          # kprobe coverage probe: derive the hook targets from the sources; the
+          # part after ":" in the file name is passed as module parameters.
+          TARGETS=$(grep -rhoE 'hk_[a-z_]+\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
+                      "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
+                    | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, -)
+          echo "probe targets: ${TARGETS:-<none>}"
+          if [ -f /tmp/probe/kprobe_probe.ko ] && [ -n "${TARGETS:-}" ]; then
+            cp /tmp/probe/kprobe_probe.ko "$MODS/10-kprobe_probe.ko:targets=$TARGETS"
+          fi
           ls -la "$MODS"
 
           clang --target=aarch64-linux-gnu -O2 -ffreestanding -nostdlib -static \
