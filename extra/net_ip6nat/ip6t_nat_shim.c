@@ -19,7 +19,7 @@
 #include <linux/netfilter_ipv6/ip6_tables.h>
 #include <net/net_namespace.h>
 #include <net/netfilter/nf_nat.h>
-#include "kallrecon/core.h"
+#include "hk.h"
 
 static unsigned long a_alloc_initial_table;
 static unsigned long a_register_table;
@@ -67,15 +67,19 @@ int __init droid_nat_shim_resolve(void)
 	};
 	int i, miss = 0, hard = 0;
 
-	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp_fn) {
-		pr_err("[ip6t-nat-shim] kallsyms recovery failed\n");
-		return -ENODATA;
-	}
+	/*
+	 * 无解析器：hk_resolve 会先遍历 kallsyms，再退到对符号下一次一次性
+	 * kprobe。不再依赖 KallRecon 的 klp 指针。
+	 *
+	 * No resolver: hk_resolve walks kallsyms and falls back to a one-shot
+	 * kprobe on the symbol, so the KallRecon klp pointer is no longer needed.
+	 */
+	if (hk_init(&(struct hk_cfg){ .resolve = NULL, .write = NULL }))
+		pr_warn("[ip6t-nat-shim] hk init failed, resolution may miss\n");
 
 	for (i = 0; i < (int)ARRAY_SIZE(syms); i++) {
 		if (!*syms[i].slot)
-			*syms[i].slot = kallrecon_klp_call(syms[i].name);
+			*syms[i].slot = hk_resolve(syms[i].name);
 		if (!*syms[i].slot) {
 			pr_warn("[ip6t-nat-shim] unresolved: %s (%s)\n",
 				syms[i].name, syms[i].req ? "required" : "optional");
