@@ -396,9 +396,20 @@ jobs:
           command -v zip >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq zip unzip; }
 
           STAGE="$RUNNER_TEMP/ksu"
-          rm -rf "$STAGE"; mkdir -p "$STAGE/ko"
+          VKMS_STAGE="$RUNNER_TEMP/vkms"
+          rm -rf "$STAGE" "$VKMS_STAGE"; mkdir -p "$STAGE/ko" "$VKMS_STAGE/ko"
 
-          cp dist/*.ko "$STAGE/ko/"
+          # vkms 不进主包：默认不加载，Mali 路线实测也不需要，需要时另装
+          # 附加包。其余 .ko 全部进主包。
+          #
+          # vkms stays out of the main package: it is not loaded by default and
+          # the Mali route does not need it; it ships as an optional add-on.
+          for _ko in dist/*.ko; do
+            case "$(basename "$_ko")" in
+              vkms-*) cp "$_ko" "$VKMS_STAGE/ko/" ;;
+              *)      cp "$_ko" "$STAGE/ko/" ;;
+            esac
+          done
           # 符号清单随 ko 一起进包：action.sh 与 service.sh 用它查
           # /proc/kallsyms 的 __ksymtab_，直接报出本内核缺哪些符号
           # The symbol lists ship next to the .ko: action.sh and service.sh use
@@ -487,15 +498,49 @@ jobs:
           fi
           echo "包名后缀 / name suffix: [${VERSUF}]"
 
-          # 唯一产物：全 KMI 合并包，开机按 osrelease 自动选。
-          # strip 之后它只有 ~1 MB，不需要再按 KMI 拆分。
+          # 体积门槛：单个 KMI 的 .ko 总和 ≤ 2 MB，合并包 ≤ 15 MB。
+          # strip 失效或误把 dbg 副本带进来时，这里直接红，而不是事后才发现。
           #
-          # The single product: one combined package for every KMI, selected at
-          # boot from osrelease. After stripping it is only ~1 MB, so there is
-          # no reason to split it per KMI any more.
-          ( cd "$STAGE" && zip -qr1 "$GITHUB_WORKSPACE/dist/droidspaces-lkm-arm64${VERSUF}.zip" . )
-          echo "=== 包内容 / package contents ==="
-          unzip -l "$GITHUB_WORKSPACE/dist/droidspaces-lkm-arm64${VERSUF}.zip"
+          # Size gates: one KMI's .ko total ≤ 2 MB, the combined package ≤ 15 MB.
+          # A failed strip or a leaked debug copy turns this red immediately.
+          declare -A per_kmi=()
+          for _ko in "$STAGE"/ko/*.ko; do
+            [ -f "$_ko" ] || continue
+            _kmi=$(basename "$_ko" | sed -E 's/^.*-(android[0-9]+-[0-9.]+)\.ko$/\1/')
+            per_kmi[$_kmi]=$(( ${per_kmi[$_kmi]:-0} + $(wc -c < "$_ko") ))
+          done
+          _fail=0
+          for _kmi in "${!per_kmi[@]}"; do
+            printf '  %-22s %8d B\n' "$_kmi" "${per_kmi[$_kmi]}"
+            if [ "${per_kmi[$_kmi]}" -gt 2097152 ]; then
+              echo "::error::$_kmi 的 .ko 总和 ${per_kmi[$_kmi]} B 超过 2 MB 门槛 / exceeds the 2 MB gate"
+              _fail=1
+            fi
+          done
+          [ "$_fail" -eq 0 ] || exit 1
+
+          # 主包：全 KMI 合并包（不含 vkms），开机按 osrelease 自动选。
+          #
+          # The main package: one combined package for every KMI (no vkms),
+          # selected at boot from osrelease.
+          MAIN_ZIP="$GITHUB_WORKSPACE/dist/droidspaces-lkm-arm64${VERSUF}.zip"
+          ( cd "$STAGE" && zip -qr1 "$MAIN_ZIP" . )
+          echo "=== 主包内容 / main package contents ==="
+          unzip -l "$MAIN_ZIP"
+
+          # 附加包：vkms（可选，默认不加载）。
+          # Add-on package: vkms (optional, not loaded by default).
+          VKMS_ZIP="$GITHUB_WORKSPACE/dist/droidspaces-lkm-vkms-arm64${VERSUF}.zip"
+          ( cd "$VKMS_STAGE" && zip -qr1 "$VKMS_ZIP" . )
+          echo "=== vkms 附加包 / vkms add-on ==="
+          unzip -l "$VKMS_ZIP"
+
+          _msz=$(wc -c < "$MAIN_ZIP")
+          echo "main package: $_msz B"
+          if [ "$_msz" -gt 15728640 ]; then
+            echo "::error::合并包 $_msz B 超过 15 MB 门槛 / exceeds the 15 MB gate"
+            exit 1
+          fi
 
           echo "=== 最终 dist / final dist ==="
           ls -lh dist/
