@@ -147,6 +147,8 @@ M_LKM_NO_CANDIDATE="no lkm/ candidate for KMI %s; service.sh retries at boot"
 M_LKM_ALREADY="lkm4ctr already loaded; skipped the install-time load"
 M_LKM_LOAD_OK="core module loaded at install time; service.sh takes over after reboot"
 M_LKM_LOAD_FAIL="core module did not load now; service.sh retries at boot (see /data/adb/droidspaces_lkm.log)"
+M_KLP_NONE="klp address: not readable, the module discovers it in the kernel"
+M_KLP_FOUND="klp address: %s (passed to the module at boot)"
 M_ROUTE_NOW="current route"
 M_LOG_LOADING="--- load ---"
 M_LOG_LSMOD="--- lsmod ---"
@@ -314,6 +316,8 @@ zh)
     M_LKM_ALREADY="lkm4ctr 已加载，跳过安装时试加载"
     M_LKM_LOAD_OK="核心模块已在安装时加载；重启后由 service.sh 接管"
     M_LKM_LOAD_FAIL="核心模块本次未加载；开机时 service.sh 会重试（见 /data/adb/droidspaces_lkm.log）"
+    M_KLP_NONE="klp 地址：读不到，模块会在内核里自行发现"
+    M_KLP_FOUND="klp 地址：%s（开机时传给模块）"
     M_ROUTE_NOW="当前路线"
 
     # --- service.sh 开机日志 ---

@@ -491,7 +491,11 @@ dlog "${M_LOG_LOADING}"
 if ko_gate lkm4ctr ""; then
     _v=$(ko_switch_val lkm4ctr)
     [ "$_v" = "1" ] && dlog "[INFO] lkm4ctr ${M_KO_ON_SWITCH}"
-    load_mod lkm4ctr ""
+    # 安装时从 /proc/kallsyms 抓到的地址（P3 第二条解析路径），没有就不传。
+    # The address captured at install time (second resolution path), if any.
+    _klp_param=""
+    [ -s "$MODDIR/klp_addr" ] && _klp_param="klp_addr=$(cat "$MODDIR/klp_addr" 2>/dev/null)"
+    load_mod lkm4ctr "$_klp_param"
     if ! mod_loaded lkm4ctr; then
         if [ -f "$MODDIR/ko/lkm4ctr-lite-$KMI.ko" ]; then
             dlog "$M_LITE_FALLBACK"

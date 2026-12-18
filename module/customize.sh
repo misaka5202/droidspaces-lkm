@@ -237,5 +237,22 @@ if [ -n "$INSTALL_KMI" ] && [ -d "$MODPATH/ko" ]; then
     fi
 fi
 
+# ---------------------------------------------------------------------------
+# 安装时抓 kallsyms_lookup_name 的地址（P3 的第二条解析路径）
+#
+# /proc/kallsyms 在 root 下能看到真实地址，service.sh 会把它作为 klp_addr
+# 模块参数传给 lkm4ctr。取不到就什么都不写，模块照旧自己发现。
+#
+# Install-time address of kallsyms_lookup_name (the second resolution path):
+# root can read real addresses from /proc/kallsyms and service.sh passes it as
+# the klp_addr module parameter. Nothing is written when it cannot be read.
+# ---------------------------------------------------------------------------
+_klp=$(grep -m1 ' kallsyms_lookup_name$' /proc/kallsyms 2>/dev/null | cut -d' ' -f1)
+case "$_klp" in
+    ""|0000000000000000) ui_print "- ${M_KLP_NONE}" ;;
+    *) printf '0x%s\n' "$_klp" > "$MODPATH/klp_addr"
+       ui_print "- $(msg "$M_KLP_FOUND" "0x$_klp")" ;;
+esac
+
 ui_print "${M_REBOOT_AFTER}"
 ui_print " "
