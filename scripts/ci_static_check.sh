@@ -228,5 +228,21 @@ printf '%s\n' "$_r" | grep -q '\[0\]' \
 rm -f "$_koh"
 rm -rf "$_kot"
 
+# 10) 中英配对文档的标题层级必须一致（代码块里的 # 不算标题）。
+#     CHANGELOG 例外：中文那份还承载版本号说明与 0.1 之前的历史。
+#
+# The EN/ZH doc pairs must have the same heading levels (a # inside a code
+# fence does not count). CHANGELOG is exempt: the Chinese file also carries
+# the version-numbering rationale and the pre-0.1 history.
+_hl() {
+    awk '/^```/{f=!f; next} !f && /^#+ /{print length($1)}' "$1" | tr '
+' ' '
+}
+for _pair in "README.md README.zh-CN.md"              "docs/ANLAND-DEPLOY.md docs/ANLAND-DEPLOY.zh-CN.md"              "docs/KMI-COVERAGE.md docs/KMI-COVERAGE.zh-CN.md"              "docs/QUALCOMM-ANLAND.md docs/QUALCOMM-ANLAND.zh-CN.md"              "docs/REFACTOR-2026-12-19.md docs/REFACTOR-2026-12-19.zh-CN.md"; do
+    set -- $_pair
+    [ -f "$1" ] && [ -f "$2" ] || continue
+    [ "$(_hl "$1")" = "$(_hl "$2")" ]         || die "标题结构不一致 / heading structure differs: $1 vs $2"
+done
+
 [ "$fail" -eq 0 ] && echo "static-check: all checks passed"
 exit "$fail"
