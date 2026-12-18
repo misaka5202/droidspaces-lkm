@@ -84,14 +84,14 @@ jobs:
           KDIR="/opt/ddk/kdir/$KMI"
           mkdir -p "$GITHUB_WORKSPACE/qemu-out"
           echo "=== KDIR contents (top level) ==="
-          ls -la "$KDIR" | head -40
+          ls -la "$KDIR" | head -40 || true
           echo "=== arch/arm64/boot ==="
-          ls -la "$KDIR/arch/arm64/boot" 2>/dev/null | head -20
+          ls -la "$KDIR/arch/arm64/boot" 2>/dev/null | head -20 || echo "(missing)"
           echo "=== vmlinux / System.map ==="
-          ls -la "$KDIR/vmlinux" "$KDIR/System.map" 2>/dev/null
+          ls -la "$KDIR/vmlinux" "$KDIR/System.map" 2>/dev/null || true
           echo "=== relevant .config ==="
           grep -E '^CONFIG_(MODULES|MODULE_SIG|MODULE_SIG_FORCE|MODULE_SIG_ALL|MODVERSIONS|DEVTMPFS|BLK_DEV_INITRD|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|KALLSYMS|KPROBES|STRICT_MODULE_RWX|MODULE_UNLOAD)=' \
-               "$KDIR/.config" 2>/dev/null || echo "no .config"
+               "$KDIR/.config" || echo "no .config"
 
           IMG=""
           if [ -f "$KDIR/arch/arm64/boot/Image" ]; then
@@ -100,15 +100,24 @@ jobs:
             gunzip -c "$KDIR/arch/arm64/boot/Image.gz" > "$GITHUB_WORKSPACE/qemu-out/Image"
             IMG="$GITHUB_WORKSPACE/qemu-out/Image"
           elif [ -f "$KDIR/vmlinux" ]; then
-            echo ">>> no Image yet, building it from the existing vmlinux"
-            make -C "$KDIR" ARCH=arm64 LLVM=1 Image -j"$(nproc)" 2>&1 | tail -n 20
-            IMG="$KDIR/arch/arm64/boot/Image"
+            # DDK 只给链接好的 vmlinux，没有 arch/arm64/boot/Image。
+            # Image 本来就是 vmlinux 的 objcopy（arch/arm64/boot/Makefile），
+            # 所以直接做这一步，避免触发整棵内核重编。
+            #
+            # The DDK ships a linked vmlinux but no arch/arm64/boot/Image.
+            # Image is just an objcopy of vmlinux (arch/arm64/boot/Makefile),
+            # so do that directly instead of triggering a full rebuild.
+            llvm-objcopy -O binary -R .note -R .note.gnu.build-id -R .comment -S \
+              "$KDIR/vmlinux" "$GITHUB_WORKSPACE/qemu-out/Image"
+            IMG="$GITHUB_WORKSPACE/qemu-out/Image"
           fi
           if [ ! -f "$IMG" ]; then
             echo "::error::DDK 树里没有可启动的内核镜像 / no bootable kernel Image in the DDK tree"
             exit 1
           fi
-          cp "$IMG" "$GITHUB_WORKSPACE/qemu-out/Image"
+          if [ "$IMG" != "$GITHUB_WORKSPACE/qemu-out/Image" ]; then
+            cp "$IMG" "$GITHUB_WORKSPACE/qemu-out/Image"
+          fi
           ls -la "$GITHUB_WORKSPACE/qemu-out/Image"
 
       - name: Build init and initramfs
