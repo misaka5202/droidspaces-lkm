@@ -27,6 +27,9 @@
  * component and than the kernel's parameter buffer, and a compile-time string
  * has no such limit.
  */
+#if __has_include("targets.h")
+#include "targets.h"
+#endif
 #ifndef KPROBE_TARGETS
 #define KPROBE_TARGETS ""
 #endif

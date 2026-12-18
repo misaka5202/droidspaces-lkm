@@ -247,10 +247,22 @@ jobs:
           done
           exit $fail
 
+      - name: Extract kprobe coverage
+        run: |
+          set -uo pipefail
+          grep -a 'KPROBE ' qemu-console.log | tr -d '\r' > kprobe-coverage.txt || true
+          cat kprobe-coverage.txt
+          if ! grep -qE 'KPROBE summary total=[1-9]' kprobe-coverage.txt; then
+            echo "::error::探针没有产出覆盖数据 / the probe produced no coverage data"
+            exit 1
+          fi
+
       - name: Upload console log
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: qemu-console-${{ inputs.kmi }}
-          path: qemu-console.log
+          path: |
+            qemu-console.log
+            kprobe-coverage.txt
           if-no-files-found: warn
