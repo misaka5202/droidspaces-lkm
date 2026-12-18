@@ -140,7 +140,7 @@ jobs:
           # kernel parameter buffer are far shorter than this list.
           {
             printf '#define KPROBE_TARGETS "'
-            grep -rhoE 'hk_[a-z_]+\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
+            grep -rhoE 'hk_(inline|kprobe|kretprobe|patch|redir|sighook)_install\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
               "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
               | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, - | tr -d '\n'
             printf '"\n'
