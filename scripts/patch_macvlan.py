@@ -167,7 +167,8 @@ static int  (*mv_p_dev_mc_add)(struct net_device *, const unsigned char *);
 static int  (*mv_p_dev_mc_del)(struct net_device *, const unsigned char *);
 static bool (*mv_p_netdev_is_rx_handler_busy)(struct net_device *);
 
-static unsigned long mv_lookup(const char *name)
+/* __nocfi: kln() is a runtime-resolved pointer, KCFI would reject the call */
+static __nocfi unsigned long mv_lookup(const char *name)
 {
 	static unsigned long (*kln)(const char *);
 	struct kprobe kp;
