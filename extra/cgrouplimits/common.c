@@ -86,7 +86,7 @@ static void ctl_probe_resolve(void)
 		ctl_unreg_kretprobe = (void *)a;
 }
 
-int ctl_probe_register(struct kprobe *p)
+int __nocfi ctl_probe_register(struct kprobe *p)
 {
 	ctl_probe_resolve();
 	if (!ctl_reg_kprobe)
@@ -94,13 +94,13 @@ int ctl_probe_register(struct kprobe *p)
 	return ctl_reg_kprobe(p);
 }
 
-void ctl_probe_unregister(struct kprobe *p)
+void __nocfi ctl_probe_unregister(struct kprobe *p)
 {
 	if (ctl_unreg_kprobe)
 		ctl_unreg_kprobe(p);
 }
 
-int ctl_kretprobe_register(struct kretprobe *rp)
+int __nocfi ctl_kretprobe_register(struct kretprobe *rp)
 {
 	ctl_probe_resolve();
 	if (!ctl_reg_kretprobe)
@@ -108,7 +108,7 @@ int ctl_kretprobe_register(struct kretprobe *rp)
 	return ctl_reg_kretprobe(rp);
 }
 
-void ctl_kretprobe_unregister(struct kretprobe *rp)
+void __nocfi ctl_kretprobe_unregister(struct kretprobe *rp)
 {
 	if (ctl_unreg_kretprobe)
 		ctl_unreg_kretprobe(rp);
