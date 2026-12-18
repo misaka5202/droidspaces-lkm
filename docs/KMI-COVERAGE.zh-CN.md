@@ -127,6 +127,14 @@ unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]
 
 `vkms` 不在合并包里：它单独发布在 `droidspaces-lkm-vkms-arm64-<version>.zip`。
 
+## QEMU 验证
+
+`.github/workflows/qemu.yml` 会在 QEMU 里启动某个 KMI 的模块：从 DDK 的
+`vmlinux` 取出可启动的 `Image`，由一个 freestanding init 逐个加载模块，并记录
+`kprobe-coverage.txt`（哪些 hook 目标能用 kprobe 挂、哪些在黑名单里、哪些必须走
+inline 路线）。核心模块集在每个 KMI 上都要求加载成功；`ip6table_nat`、
+`uart_guard`、`vkms`、`mali_nsfix` 依赖内核配置或厂商符号，只作记录。
+
 ## 真机验证记录
 
 `android14-6.1`（MTK SoC，GKI 6.1）实测通过：

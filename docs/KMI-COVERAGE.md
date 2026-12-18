@@ -136,6 +136,16 @@ unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]
 `vkms` is not in the combined package: it ships in
 `droidspaces-lkm-vkms-arm64-<version>.zip`.
 
+## QEMU verification
+
+`.github/workflows/qemu.yml` boots the built modules for one KMI in QEMU: it
+derives a bootable `Image` from the DDK `vmlinux`, loads every module through a
+freestanding init and records `kprobe-coverage.txt` (which hook targets can be
+attached with a kprobe, which are blacklisted and which need the inline route).
+The core module set must load on every KMI; `ip6table_nat`, `uart_guard`,
+`vkms` and `mali_nsfix` depend on the kernel configuration or vendor symbols
+and are only recorded.
+
 ## On-device verification
 
 `android14-6.1` (MediaTek SoC, GKI 6.1) verified on real hardware:
