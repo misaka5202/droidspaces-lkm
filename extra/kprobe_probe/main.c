@@ -14,9 +14,14 @@
  *   UNRESOLVED  the resolver did not find the symbol
  */
 
+#include <linux/completion.h>
+#include <linux/delay.h>
+#include <linux/err.h>
 #include <linux/kernel.h>
+#include <linux/kthread.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/sched.h>
 #include <linux/string.h>
 
 #include "hk_kprobe.h"
@@ -53,6 +58,76 @@ static const char *state_name(enum hk_kprobe_state s)
 		return "OK";
 	}
 	return "?";
+}
+
+/*
+ * PoC: redirect ksys_unshare into a replacement that sleeps.
+ *
+ * A kprobe pre handler runs with preemption disabled, so it may not sleep
+ * itself. Redirecting the pc hands the call to another function that runs on
+ * the target's caller stack after the breakpoint exception returns; whether
+ * that replacement may sleep is the question this measures, on one thread of
+ * our own.
+ */
+static struct hk_kprobe poc_hook;
+static struct task_struct *poc_task;
+static struct completion poc_done;
+static int poc_redirects;
+static unsigned long poc_addr;
+static long poc_sleep_ms = 10;
+module_param(poc_sleep_ms, long, 0444);
+MODULE_PARM_DESC(poc_sleep_ms, "how long the redirected replacement sleeps");
+
+/* Reached by a return from the breakpoint exception, so no CFI check. */
+static __nocfi long poc_replacement(long flags)
+{
+	msleep(poc_sleep_ms);
+	return 0;
+}
+
+static int poc_pre_handler(struct kprobe *p, struct pt_regs *regs)
+{
+	if (current != poc_task)
+		return 0;
+	poc_redirects++;
+	hk_regs_redirect(regs, (unsigned long)poc_replacement);
+	return 1;
+}
+
+static int poc_thread(void *arg)
+{
+	long (*fn)(long) = (long (*)(long))arg;
+
+	/* give the creating thread time to assign poc_task */
+	msleep(20);
+	fn(0);
+	complete(&poc_done);
+	return 0;
+}
+
+static void poc_run(void)
+{
+	int ret;
+
+	ret = hk_kprobe_install(&poc_hook, "ksys_unshare", poc_pre_handler);
+	if (ret) {
+		pr_info("KPROBE-POC install ksys_unshare failed ret=%d\n", ret);
+		return;
+	}
+	poc_addr = (unsigned long)poc_hook.kp.addr;
+	init_completion(&poc_done);
+	poc_task = kthread_run(poc_thread, (void *)poc_addr, "kpoc");
+	if (IS_ERR(poc_task)) {
+		pr_info("KPROBE-POC kthread_run failed\n");
+		poc_task = NULL;
+	} else {
+		if (!wait_for_completion_timeout(&poc_done, msecs_to_jiffies(3000)))
+			pr_info("KPROBE-POC thread did not finish\n");
+		pr_info("KPROBE-POC ksys_unshare=%lx redirects=%d sleep_ms=%ld\n",
+			poc_addr, poc_redirects, poc_sleep_ms);
+		poc_task = NULL;
+	}
+	hk_kprobe_remove(&poc_hook);
 }
 
 static int __init probe_coverage_init(void)
@@ -94,6 +169,8 @@ static int __init probe_coverage_init(void)
 	kfree(buf);
 	pr_info("KPROBE summary total=%d usable=%d blacklisted=%d inline=%d\n",
 		total, usable, blacklisted, inline_only);
+
+	poc_run();
 	return 0;
 }
 
