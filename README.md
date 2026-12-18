@@ -755,6 +755,7 @@ module/
 ├── uninstall.sh       cleans up; deliberately does not rmmod (see below)
 ├── action.sh          Action button; `route` and `doctor` subcommands
 ├── i18n.sh            install/action/service strings
+├── kmi.sh             one KMI detection routine, shared by customize.sh and service.sh
 ├── webroot/           KernelSU WebUI (Home / Route / Modules / Diagnostics / About)
 └── ko/                per-KMI .ko + symcheck-*.txt
 ```

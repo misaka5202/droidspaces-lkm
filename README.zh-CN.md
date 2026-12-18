@@ -661,6 +661,7 @@ module/
 ├── uninstall.sh       清理；刻意不 rmmod（原因见下）
 ├── action.sh          「操作」按钮；另有 route / doctor 子命令
 ├── i18n.sh            安装/操作/服务脚本文案
+├── kmi.sh             KMI 推导逻辑，customize.sh 与 service.sh 共用
 ├── webroot/           KernelSU WebUI（主页 / 切换路线 / 诊断 / 关于）
 └── ko/                各 KMI 的 .ko + symcheck-*.txt
 ```
