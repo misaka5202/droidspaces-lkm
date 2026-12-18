@@ -109,6 +109,20 @@ struct droid_lkm_devtmpfs_ksym {
 
 static struct droid_lkm_devtmpfs_ksym droid_lkm_devtmpfs_ks;
 
+/*
+ * CFI checks the target of an indirect call against the type hash of the
+ * call site. vfs_kern_mount is resolved at runtime from kallsyms, so the
+ * compiler never sees it and cannot match the hash - on 5.15 this panics
+ * with "CFI failure (target: vfs_kern_mount+0x0/0x1f0)". A __nocfi wrapper
+ * skips the check for exactly this call.
+ */
+static __nocfi struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type *type,
+                                                         int flags, const char *name,
+                                                         void *data)
+{
+	return droid_lkm_devtmpfs_ks.vfs_kern_mount(type, flags, name, data);
+}
+
 static struct task_struct *droid_lkm_devtmpfs_thread;
 static struct vfsmount *droid_lkm_devtmpfs_mnt;
 static bool droid_lkm_devtmpfs_registered;
@@ -708,7 +722,7 @@ int droid_lkm_misc_devtmpfs_init(void)
 		droid_lkm_devtmpfs_ks.shmem_init_fs_context;
 	droid_lkm_devtmpfs_internal_type.kill_sb = droid_lkm_devtmpfs_ks.kill_litter_super;
 
-	droid_lkm_devtmpfs_mnt = droid_lkm_devtmpfs_ks.vfs_kern_mount(
+	droid_lkm_devtmpfs_mnt = droid_lkm_devtmpfs_mount(
 		&droid_lkm_devtmpfs_internal_type, 0, "devtmpfs", opts);
 	if (IS_ERR_OR_NULL(droid_lkm_devtmpfs_mnt)) {
 		err = IS_ERR(droid_lkm_devtmpfs_mnt) ? PTR_ERR(droid_lkm_devtmpfs_mnt) : -ENOMEM;
