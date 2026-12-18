@@ -7,27 +7,12 @@
  * module_init()/module_exit()。原项目的注册发生在 misc_main.c 里,
  * 抽出后必须在这里补上入口。
  *
- * 关键: 必须先调用 find_kallsyms_base()。
+ * 关键: 必须先初始化 hk 层（hk_init）。
  *
- * devtmpfs 依赖 18 个内核未导出的符号 (vfs_kern_mount / register_filesystem /
- * lookup_one_len ...), 全部通过 KallRecon 按名字解析 —— 也就是
- * kallrecon/core.c 里的函数指针 kallrecon_klp。那个指针只有在
- * find_kallsyms_base() 里才会被赋值:
- *
- *     void find_kallsyms_base(void) {
- *         ...
- *         kallrecon_klp = (unsigned long (*)(const char *))addr;
- *     }
- *
- * 漏掉这一步时 kallrecon_klp 仍是 NULL, droid_lkm_misc_sym() 解引用它
- * 直接跳到地址 0 —— 实测 panic:
- *
- *     [devtmpfs_lkm] init
- *     Unable to handle kernel NULL pointer dereference at 0x0
- *     pc : [0x0] 0x0
- *     lr : droid_lkm_misc_devtmpfs_init+0x74/0x6d4 [devtmpfs_lkm]
- *
- * 所以这里的第一步是 find_kallsyms_base(), 第二步是确认它真的成功了。
+ * devtmpfs 依赖若干内核未导出的符号 (vfs_kern_mount / register_filesystem /
+ * lookup_one_len ...), 全部通过 hk_resolve() 按名字解析。hk 层自己有三条路径:
+ * 消费者装的解析器 → 遍历 kallsyms → 对符号下一次一次性 kprobe。
+ * 漏掉 hk_init 时 inline hook 的文本改写路径没有初始化。
  *
  * 模块参数（沿用原 misc_main.c 的命名, 定义在 devtmpfs.c）:
  *   devtmpfs_probe = 0  正常模式: 注册文件系统 + 启动 kthread + 挂 device hook
@@ -44,7 +29,7 @@
 #include <linux/init.h>
 
 #include "devtmpfs.h"
-#include "kallrecon/core.h"
+#include "hk.h"
 
 
 static int __init devtmpfs_lkm_init(void)
@@ -54,15 +39,18 @@ static int __init devtmpfs_lkm_init(void)
 	pr_info("[devtmpfs_lkm] init\n");
 
 	/*
-	 * 必须在任何符号解析之前。失败时 kallrecon_klp 保持 NULL,
-	 * 后续 droid_lkm_misc_sym() 会跳到地址 0。
+	 * 初始化 hk 层（不带解析器）：符号解析走它自己的三条路径
+	 * （消费者回调 → kallsyms 遍历 → 一次性 kprobe），后面
+	 * device_add/device_del 的 inline hook 也需要这一步。
+	 *
+	 * Initialise the hk layer with no resolver: it resolves through its own
+	 * three paths, and the inline hooks below need the init as well.
 	 */
-	find_kallsyms_base();
-	if (!kallrecon_klp_fn) {
-		pr_err("[devtmpfs_lkm] kallsyms recovery failed, refusing to continue\n");
+	if (hk_init(&(struct hk_cfg){ .resolve = NULL, .write = NULL })) {
+		pr_err("[devtmpfs_lkm] hk init failed, refusing to continue\n");
 		return -ENODATA;
 	}
-	pr_info("[devtmpfs_lkm] kallsyms ready\n");
+	pr_info("[devtmpfs_lkm] hk ready\n");
 
 	ret = droid_lkm_misc_devtmpfs_init();
 	if (ret) {
