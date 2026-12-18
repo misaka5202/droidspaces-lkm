@@ -196,17 +196,19 @@ jobs:
         run: |
           set -uo pipefail
           fail=0
-          if ! grep -q QEMU_SMOKE_DONE qemu-console.log; then
+          # 串口输出是 CRLF，$line 末尾会带 \r，比较前先去掉。
+          # The serial console is CRLF, so strip the trailing \r before comparing.
+          if ! grep -aq QEMU_SMOKE_DONE qemu-console.log; then
             echo "::error::内核没有走到 QEMU_SMOKE_DONE（panic 或控制台不可用）/ the kernel never reached QEMU_SMOKE_DONE (panic or no console)"
             fail=1
           fi
           for m in lkm4ctr devtmpfs_lkm macvlan ip6table_nat droid_lkm_pids droid_lkm_cpu uart_guard; do
-            line=$(grep -E "RESULT [0-9]+-${m}-" qemu-console.log | head -1)
+            line=$(grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r')
             echo "$m: ${line:-<no result line>}"
-            echo "$line" | grep -q " ok$" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
+            echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
           done
           for m in vkms mali_nsfix; do
-            grep -E "RESULT [0-9]+-${m}-" qemu-console.log | head -1 || true
+            grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r' || true
           done
           exit $fail
 
