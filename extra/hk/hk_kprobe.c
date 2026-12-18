@@ -68,6 +68,40 @@ static __nocfi int call_unregister_kprobe(struct kprobe *p)
 	return 0;
 }
 
+/*
+ * Third resolution path: ask the kernel's own table walker.
+ *
+ * register_kprobe() resolves kp.symbol_name through the kernel's kallsyms
+ * code, so a throw-away probe finds a symbol that is neither exported nor
+ * reachable through our own walk. The probe is unregistered before the address
+ * is handed out.
+ *
+ * The busy flag stops recursion: resolving "register_kprobe" itself goes
+ * through hk_resolve, which would ask this function again. An atomic caller is
+ * refused because registering a probe may sleep.
+ */
+static bool g_lookup_busy;
+
+unsigned long hk_kprobe_lookup(const char *name)
+{
+	struct kprobe kp;
+	unsigned long addr = 0;
+
+	if (!name || !*name || g_lookup_busy)
+		return 0;
+	if (in_interrupt() || irqs_disabled())
+		return 0;
+	g_lookup_busy = true;
+	memset(&kp, 0, sizeof(kp));
+	kp.symbol_name = name;
+	if (!call_register_kprobe(&kp)) {
+		addr = (unsigned long)kp.addr;
+		call_unregister_kprobe(&kp);
+	}
+	g_lookup_busy = false;
+	return addr;
+}
+
 static __nocfi bool call_within_blacklist(unsigned long addr)
 {
 	within_blacklist_fn fn;

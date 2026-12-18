@@ -97,6 +97,10 @@ __nocfi noinline unsigned long hk_resolve(const char *name)
 	addr = hk_resolve_cfi(name);
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;
+	/* last resort: the kernel's own walker through a throw-away kprobe */
+	addr = hk_kprobe_lookup(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
 	return 0;
 }
 
