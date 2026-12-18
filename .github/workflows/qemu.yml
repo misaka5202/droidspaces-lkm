@@ -1,0 +1,201 @@
+name: QEMU boot smoke test
+run-name: QEMU smoke · ${{ inputs.kmi || 'android14-6.1' }}
+
+# CI-only workflow: build the modules for one KMI, boot that KMI's DDK kernel
+# under QEMU with the modules in the initramfs, and check that they load.
+# It never packages a module zip and never publishes anything.
+#
+# 只做构建与测试的 workflow：编一个 KMI 的模块，在 QEMU 里启动同一棵 DDK 内核树
+# 编出来的 Image，用 initramfs 里的 init 逐个 insmod 并检查结果。
+# 不打包模块 zip，不发布任何东西。
+
+on:
+  workflow_dispatch:
+    inputs:
+      kmi:
+        description: '要测的 KMI / KMI to test'
+        required: false
+        type: string
+        default: 'android14-6.1'
+      ddk_release:
+        description: 'DDK 镜像 release 标签 / DDK image release tag'
+        required: false
+        type: string
+        default: '20260828'
+      upstream_ref:
+        description: 'lkm4ctr 上游 ref / upstream lkm4ctr ref'
+        required: false
+        type: string
+        default: 'lkm4ctr'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qemu-${{ inputs.kmi }}
+  cancel-in-progress: true
+
+jobs:
+  build-image:
+    name: Build modules + kernel image
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Fetch upstream
+        run: |
+          set -euxo pipefail
+          command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git ca-certificates; }
+          rm -rf /tmp/lkm4ctr
+          if ! git clone --depth=1 --branch "${{ inputs.upstream_ref }}" \
+                 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr 2>/dev/null; then
+            git clone --depth=1 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr
+          fi
+
+      - name: Compile modules
+        env:
+          KMI: ${{ inputs.kmi }}
+        run: |
+          set -uo pipefail
+          KDIR="/opt/ddk/kdir/$KMI"
+          test -d "$KDIR" || { echo "::error::DDK 目录不存在 / DDK dir missing: $KDIR"; ls /opt/ddk/kdir; exit 1; }
+          chmod +x "$GITHUB_WORKSPACE/scripts/build_modules.sh"
+          bash "$GITHUB_WORKSPACE/scripts/build_modules.sh" \
+            "$KMI" "$KDIR" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/out"
+
+      - name: Locate kernel image
+        env:
+          KMI: ${{ inputs.kmi }}
+        run: |
+          set -uo pipefail
+          KDIR="/opt/ddk/kdir/$KMI"
+          mkdir -p "$GITHUB_WORKSPACE/qemu-out"
+          echo "=== KDIR contents (top level) ==="
+          ls -la "$KDIR" | head -40
+          echo "=== arch/arm64/boot ==="
+          ls -la "$KDIR/arch/arm64/boot" 2>/dev/null | head -20
+          echo "=== vmlinux / System.map ==="
+          ls -la "$KDIR/vmlinux" "$KDIR/System.map" 2>/dev/null
+          echo "=== relevant .config ==="
+          grep -E '^CONFIG_(MODULES|MODULE_SIG|MODULE_SIG_FORCE|MODULE_SIG_ALL|MODVERSIONS|DEVTMPFS|BLK_DEV_INITRD|SERIAL_AMBA_PL011|SERIAL_AMBA_PL011_CONSOLE|KALLSYMS|KPROBES|STRICT_MODULE_RWX|MODULE_UNLOAD)=' \
+               "$KDIR/.config" 2>/dev/null || echo "no .config"
+
+          IMG=""
+          if [ -f "$KDIR/arch/arm64/boot/Image" ]; then
+            IMG="$KDIR/arch/arm64/boot/Image"
+          elif [ -f "$KDIR/arch/arm64/boot/Image.gz" ]; then
+            gunzip -c "$KDIR/arch/arm64/boot/Image.gz" > "$GITHUB_WORKSPACE/qemu-out/Image"
+            IMG="$GITHUB_WORKSPACE/qemu-out/Image"
+          elif [ -f "$KDIR/vmlinux" ]; then
+            echo ">>> no Image yet, building it from the existing vmlinux"
+            make -C "$KDIR" ARCH=arm64 LLVM=1 Image -j"$(nproc)" 2>&1 | tail -n 20
+            IMG="$KDIR/arch/arm64/boot/Image"
+          fi
+          if [ ! -f "$IMG" ]; then
+            echo "::error::DDK 树里没有可启动的内核镜像 / no bootable kernel Image in the DDK tree"
+            exit 1
+          fi
+          cp "$IMG" "$GITHUB_WORKSPACE/qemu-out/Image"
+          ls -la "$GITHUB_WORKSPACE/qemu-out/Image"
+
+      - name: Build init and initramfs
+        run: |
+          set -euxo pipefail
+          MODS="$GITHUB_WORKSPACE/qemu-mods"
+          rm -rf "$MODS" && mkdir -p "$MODS"
+          i=0
+          for f in "$GITHUB_WORKSPACE"/out/*.ko; do
+            n=$(basename "$f")
+            case "$n" in
+              *-lite-*|*symcheck*) continue ;;
+            esac
+            case "$n" in
+              lkm4ctr-*)           p=01 ;;
+              devtmpfs_lkm-*)      p=02 ;;
+              macvlan-*)           p=03 ;;
+              ip6table_nat-*)      p=04 ;;
+              droid_lkm_pids-*)    p=05 ;;
+              droid_lkm_cpu-*)     p=06 ;;
+              uart_guard-*)        p=07 ;;
+              vkms-*)              p=08 ;;
+              mali_nsfix-*)        p=09 ;;
+              *)                   i=$((i + 1)); p="9$i" ;;
+            esac
+            cp "$f" "$MODS/$p-$n"
+          done
+          ls -la "$MODS"
+
+          clang --target=aarch64-linux-gnu -O2 -ffreestanding -nostdlib -static \
+                -fno-stack-protector -fno-builtin -fno-pic -no-pie \
+                -o "$GITHUB_WORKSPACE/qemu-out/init" "$GITHUB_WORKSPACE/scripts/qemu_init.c"
+          file "$GITHUB_WORKSPACE/qemu-out/init" || true
+
+          python3 "$GITHUB_WORKSPACE/scripts/mk_qemu_initramfs.py" \
+            --init "$GITHUB_WORKSPACE/qemu-out/init" \
+            --mods "$MODS" \
+            --out "$GITHUB_WORKSPACE/qemu-out/initramfs.cpio.gz"
+
+      - name: Upload boot inputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-${{ inputs.kmi }}
+          path: qemu-out/
+          if-no-files-found: warn
+
+  boot:
+    name: Boot under QEMU
+    needs: build-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download boot inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: qemu-${{ inputs.kmi }}
+          path: qemu-out
+
+      - name: Install QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm
+
+      - name: Boot
+        run: |
+          set -uo pipefail
+          timeout --signal=KILL 240 qemu-system-aarch64 \
+            -M virt -cpu max -m 2048 -smp 2 -nographic -no-reboot \
+            -kernel qemu-out/Image \
+            -initrd qemu-out/initramfs.cpio.gz \
+            -append "console=ttyAMA0 rdinit=/init panic=1 loglevel=7" \
+            > qemu-console.log 2>&1 || true
+          echo "=== console tail ==="
+          tail -n 120 qemu-console.log
+
+      - name: Check module load results
+        run: |
+          set -uo pipefail
+          fail=0
+          if ! grep -q QEMU_SMOKE_DONE qemu-console.log; then
+            echo "::error::内核没有走到 QEMU_SMOKE_DONE（panic 或控制台不可用）/ the kernel never reached QEMU_SMOKE_DONE (panic or no console)"
+            fail=1
+          fi
+          for m in lkm4ctr devtmpfs_lkm macvlan ip6table_nat droid_lkm_pids droid_lkm_cpu uart_guard; do
+            line=$(grep -E "RESULT [0-9]+-${m}-" qemu-console.log | head -1)
+            echo "$m: ${line:-<no result line>}"
+            echo "$line" | grep -q " ok$" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
+          done
+          for m in vkms mali_nsfix; do
+            grep -E "RESULT [0-9]+-${m}-" qemu-console.log | head -1 || true
+          done
+          exit $fail
+
+      - name: Upload console log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-console-${{ inputs.kmi }}
+          path: qemu-console.log
+          if-no-files-found: warn
