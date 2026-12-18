@@ -21,7 +21,17 @@
 
 #include "hk_kprobe.h"
 
-static char *targets = "";
+/*
+ * The target list is generated at build time (CI writes targets.h) instead of
+ * coming in as a module parameter: the list is far longer than a file name
+ * component and than the kernel's parameter buffer, and a compile-time string
+ * has no such limit.
+ */
+#ifndef KPROBE_TARGETS
+#define KPROBE_TARGETS ""
+#endif
+
+static char *targets = KPROBE_TARGETS;
 module_param(targets, charp, 0444);
 MODULE_PARM_DESC(targets, "comma-separated symbol names to judge");
 

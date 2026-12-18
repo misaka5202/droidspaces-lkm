@@ -134,6 +134,18 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/extra/hk" /tmp/probe/hk
           cp -r "$GITHUB_WORKSPACE/extra/devtmpfs/kallrecon" /tmp/probe/kallrecon
           cp "$GITHUB_WORKSPACE"/extra/kprobe_probe/* /tmp/probe/
+          # 目标列表在编译期写进模块：文件名和模块参数都有长度上限，
+          # 这条列表远长于两者。
+          # The target list is compiled in: both a file name component and the
+          # kernel parameter buffer are far shorter than this list.
+          {
+            printf '#define KPROBE_TARGETS "'
+            grep -rhoE 'hk_[a-z_]+\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
+              "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
+              | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, - | tr -d '\n'
+            printf '"\n'
+          } > /tmp/probe/targets.h
+          wc -c /tmp/probe/targets.h
           make -C "$KDIR" M=/tmp/probe modules -j"$(nproc)" 2>&1 | tail -n 30
           ls -la /tmp/probe/kprobe_probe.ko
 
@@ -163,17 +175,10 @@ jobs:
             cp "$f" "$MODS/$p-$n"
           done
 
-          # kprobe 覆盖探针：从源码里的 hook 目标生成参数列表，文件名里
-          # ":" 之后的部分由 qemu_init.c 作为模块参数传入。
-          #
-          # kprobe coverage probe: derive the hook targets from the sources; the
-          # part after ":" in the file name is passed as module parameters.
-          TARGETS=$(grep -rhoE 'hk_[a-z_]+\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
-                      "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
-                    | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, -)
-          echo "probe targets: ${TARGETS:-<none>}"
-          if [ -f /tmp/probe/kprobe_probe.ko ] && [ -n "${TARGETS:-}" ]; then
-            cp /tmp/probe/kprobe_probe.ko "$MODS/10-kprobe_probe.ko:targets=$TARGETS"
+          # kprobe 覆盖探针最后加载（目标列表已编译进模块）。
+          # The kprobe coverage probe loads last (the target list is compiled in).
+          if [ -f /tmp/probe/kprobe_probe.ko ]; then
+            cp /tmp/probe/kprobe_probe.ko "$MODS/10-kprobe_probe.ko"
           fi
           ls -la "$MODS"
 
