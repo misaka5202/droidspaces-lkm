@@ -106,7 +106,12 @@ __nocfi noinline unsigned long hk_resolve(const char *name)
 
 int hk_init(const struct hk_cfg *cfg)
 {
-	if (!cfg || !cfg->resolve)
+	/*
+	 * cfg->resolve may be NULL: the kprobe lookup path (hk_kprobe_lookup)
+	 * then does the resolving on its own. That is the migration away from
+	 * KallRecon - a module can drop its resolver without losing the hk layer.
+	 */
+	if (!cfg)
 		return -EINVAL;
 	if (g_cfg.resolve && !g_exiting)
 		return -EALREADY;
