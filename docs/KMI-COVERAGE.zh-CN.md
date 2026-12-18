@@ -16,8 +16,8 @@
 | `uart_guard` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `mali_nsfix` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-下载全 KMI 合并包 `droidspaces-lkm-arm64-<version>.zip`（开机按 `osrelease` 自动选），
-或按 KMI 精确下载 `droidspaces-lkm-<kmi>-arm64-<version>.zip`。
+下载全 KMI 合并包 `droidspaces-lkm-arm64-<version>.zip`（开机按 `osrelease` 自动选）；
+`vkms` 单独发布为 `droidspaces-lkm-vkms-arm64-<version>.zip`。
 
 > **不要只看 CI job 状态。** 从 v0.1.20 起，九个模块缺任何一个构建都会失败，
 > 但在此之前，残缺的构建也可能是绿的。权威的检查方式是看产物列表 —— 见
@@ -118,22 +118,14 @@ insmod: failed to load vkms.ko: Unknown symbol drm_crtc_add_crc_entry (err -2)
 
 ## 判断覆盖度的方法
 
-**不要看 CI job 状态。** 看 Release 里实际的 `.ko` 列表：
+**不要看 CI job 状态。** 解压 Release 里的合并包，按模块名数实际的 `.ko`：
 
 ```bash
-gh release view <tag> --json assets -q '.assets[].name' \
-  | grep -E '\.ko$' | sed 's/-android[0-9]*-[0-9.]*\.ko$//' | sort | uniq -c
+unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]+-[0-9.]+\\.ko' \
+  | sed 's/-android.*//' | sort | uniq -c
 ```
 
-或者解压每个 KMI 包数一下：
-
-```bash
-for z in droidspaces-lkm-android*.zip; do
-  echo "$z: $(unzip -l "$z" | grep -c '\.ko$') 个"
-done
-```
-
-每个包必须包含 **8** 个 `.ko` 文件。
+`vkms` 不在合并包里：它单独发布在 `droidspaces-lkm-vkms-arm64-<version>.zip`。
 
 ## 真机验证记录
 

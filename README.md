@@ -17,7 +17,7 @@
 
 | Document | What it covers |
 |----------|----------------|
-| [Releases](../../releases/latest) | pre-release downloads: combined + per-KMI zips + source snapshot |
+| [Releases](../../releases/latest) | pre-release downloads: combined package + optional vkms add-on + source snapshot |
 | [KMI coverage](docs/KMI-COVERAGE.md) | the exact per-KMI build matrix and the per-KMI build traps |
 | [Desktop & Anland guide](docs/ANLAND-DEPLOY.md) | Wayland desktop deployment, failure table, container tmpfs limits |
 | [Mali namespace fix](extra/mali_nsfix/README.md) | mechanism, measurements, dry-run diagnostics |
@@ -285,7 +285,7 @@ sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # one-screen state
 | `droidspaces-lkm-android15-6.6-arm64-<version>.zip` | Android 15 / 6.6 |
 | `droidspaces-lkm-android16-6.12-arm64-<version>.zip` | Android 16 / 6.12 |
 
-`droidspaces-lkm-arm64-<version>.zip` is the combined package: it carries the build for all 7 KMIs and picks the right one at boot from the kernel release plus `ro.board.first_api_level`. Pick a per-KMI zip instead if you want a smaller download.
+`droidspaces-lkm-arm64-<version>.zip` is the combined package: it carries the build for all 7 KMIs and picks the right one at boot from the kernel release plus `ro.board.first_api_level`. `vkms` is not inside it: install `droidspaces-lkm-vkms-arm64-<version>.zip` as well only if you need the virtual render node.
 
 > [!CAUTION]
 > **arm64 only.** Non-GKI kernels and non-ARM64 devices are not supported.

@@ -6,6 +6,28 @@ This is the English changelog. The Chinese changelog is
 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md). Version numbering rationale is
 documented there as well.
 
+## Unreleased
+
+### Added
+
+- `.github/workflows/qemu.yml`: builds the modules for one KMI, derives a
+  bootable `Image` from the DDK `vmlinux` and boots it under QEMU with the
+  modules in the initramfs; every module must load. CI-only, never publishes.
+- `module/kmi.sh`: one shared KMI detection routine used by `customize.sh`
+  and `service.sh` alike.
+
+### Changed
+
+- `vkms` ships as a separate add-on package
+  (`droidspaces-lkm-vkms-arm64-<version>.zip`); the main package keeps the
+  modules that load by default.
+- The installer stages this device's KMI candidates into `lkm/`, renames the
+  core module to `droidspaces_core.ko` and tries `ksud insmod`, then
+  `lkm/lkmloader`, then `insmod`. A failure is reported but never fatal:
+  `service.sh` retries at boot.
+- Packaging enforces the size gates: one KMI's compressed set ≤ 2 MB and the
+  combined package ≤ 15 MB.
+
 ## 0.1.30 - 2026-12-19
 
 ### Changed

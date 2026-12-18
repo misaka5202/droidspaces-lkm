@@ -15,7 +15,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [Releases](../../releases/latest) | 预览版下载：合并包 + 分 KMI 包 + 源码快照 |
+| [Releases](../../releases/latest) | 预览版下载：合并包 + 可选 vkms 附加包 + 源码快照 |
 | [KMI 覆盖矩阵](docs/KMI-COVERAGE.zh-CN.md) | 每个 KMI 的构建矩阵与构建陷阱 |
 | [桌面与 Anland 部署指南](docs/ANLAND-DEPLOY.zh-CN.md) | Wayland 桌面部署、失败对照表、容器 tmpfs 限制 |
 | [Mali 命名空间修复](extra/mali_nsfix/README.zh-CN.md) | 机制、实测数据、干跑诊断 |
@@ -246,7 +246,7 @@ sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # 一屏式状态
 | `droidspaces-lkm-android15-6.6-arm64-<version>.zip` | Android 15 / 6.6 |
 | `droidspaces-lkm-android16-6.12-arm64-<version>.zip` | Android 16 / 6.12 |
 
-`droidspaces-lkm-arm64-<version>.zip` 是**合并包**，里面包含全部 7 个 KMI 的产物，开机按内核版本 + `ro.board.first_api_level` 自动选对应那一份。想省空间可以只下按 KMI 分包的版本。
+`droidspaces-lkm-arm64-<version>.zip` 是**合并包**，里面包含全部 7 个 KMI 的产物，开机按内核版本 + `ro.board.first_api_level` 自动选对应那一份。`vkms` 不在其中：需要虚拟 render node 时再装 `droidspaces-lkm-vkms-arm64-<version>.zip`。
 
 > [!CAUTION]
 > **仅 arm64。** 非 GKI 内核、非 ARM64 设备不受支持。

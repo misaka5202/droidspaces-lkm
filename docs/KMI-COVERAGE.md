@@ -17,7 +17,7 @@
 | `mali_nsfix` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Download the combined `droidspaces-lkm-arm64-<version>.zip` (picks the right build at boot
-from the kernel release), or a per-KMI `droidspaces-lkm-<kmi>-arm64-<version>.zip`.
+from the kernel release). `vkms` ships separately as `droidspaces-lkm-vkms-arm64-<version>.zip`.
 
 > **Do not trust the CI job status alone.** Since v0.1.20 the build fails the job
 > when any of the nine modules is missing, but before that a partial build could
@@ -125,23 +125,16 @@ All of these were hit during development and are handled in the scripts:
 
 ## How to verify coverage
 
-**Do not look at the CI job status.** Look at the actual `.ko` list in the
-release:
+**Do not look at the CI job status.** Unpack the combined package from the
+release and count the actual `.ko` files per module:
 
 ```bash
-gh release view <tag> --json assets -q '.assets[].name' \
-  | grep -E '\.ko$' | sed 's/-android[0-9]*-[0-9.]*\.ko$//' | sort | uniq -c
+unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]+-[0-9.]+\\.ko' \
+  | sed 's/-android.*//' | sort | uniq -c
 ```
 
-Or unzip each per-KMI package and count:
-
-```bash
-for z in droidspaces-lkm-android*.zip; do
-  echo "$z: $(unzip -l "$z" | grep -c '\.ko$') modules"
-done
-```
-
-Each package must contain **8** `.ko` files.
+`vkms` is not in the combined package: it ships in
+`droidspaces-lkm-vkms-arm64-<version>.zip`.
 
 ## On-device verification
 

@@ -15,6 +15,23 @@
 `10001`–`10003` 这种小数字；如果新版本还用 `100`，KernelSU 更新器会认为
 100 < 10003 而不推送更新。日期编码天然单调递增，不会再因为版本号重置而倒退。
 
+## 未发布
+
+### 新增
+
+- `.github/workflows/qemu.yml`：编一个 KMI 的模块，用 DDK 的 `vmlinux` 取出可启动的
+  `Image`，在 QEMU 里带着 initramfs 启动并逐个加载模块。只跑测试，从不发布。
+- `module/kmi.sh`：`customize.sh` 与 `service.sh` 共用的一份 KMI 推导逻辑。
+
+### 变更
+
+- `vkms` 拆成独立的附加包（`droidspaces-lkm-vkms-arm64-<version>.zip`），主包只保留
+  默认会加载的模块。
+- 安装器按本机 KMI 把候选放进 `lkm/`，主模块改名 `droidspaces_core.ko`，依次试
+  `ksud insmod` → `lkm/lkmloader` → `insmod`；失败只提示，不阻断安装，开机由
+  `service.sh` 重试。
+- 打包增加体积门槛：单个 KMI 的压缩包 ≤ 2 MB，合并包 ≤ 15 MB。
+
 ## v0.1.30
 
 ### 变更
