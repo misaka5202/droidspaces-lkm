@@ -72,16 +72,25 @@ static void ctl_probe_resolve(void)
 		return;
 	}
 
-	a = kallrecon_klp_call("register_kprobe");
+	/*
+	 * 函数地址走 hk_resolve：它自带三条解析路径（消费者回调 →
+	 * kallsyms 遍历 → 一次性 kprobe）。下面的数据锚点仍然走
+	 * KallRecon，因为 hk_resolve 会顺着跳板解析，对数据地址不适用。
+	 *
+	 * Function addresses go through hk_resolve (three resolution paths);
+	 * the data anchors below stay on KallRecon because hk_resolve follows
+	 * stubs, which is wrong for a data address.
+	 */
+	a = hk_resolve("register_kprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_reg_kprobe = (void *)a;
-	a = kallrecon_klp_call("unregister_kprobe");
+	a = hk_resolve("unregister_kprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_unreg_kprobe = (void *)a;
-	a = kallrecon_klp_call("register_kretprobe");
+	a = hk_resolve("register_kretprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_reg_kretprobe = (void *)a;
-	a = kallrecon_klp_call("unregister_kretprobe");
+	a = hk_resolve("unregister_kretprobe");
 	if (a && ctl_is_kptr(a))
 		ctl_unreg_kretprobe = (void *)a;
 }
