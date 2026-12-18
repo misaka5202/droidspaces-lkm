@@ -10,9 +10,17 @@ documented there as well.
 
 ### Added
 
+- `hk_kprobe_lookup()`: a third resolution path that asks the kernel's own
+  table walker through a throw-away kprobe, used by `hk_resolve()` when the
+  consumer's resolver and the kallsyms walk both fail.
+- `kallrecon` accepts an install-time `klp_addr` parameter, filled by the
+  installer from `/proc/kallsyms`.
+- `scripts/symcheck.allow`: the undefined kernel symbols of every module are
+  checked against this allowlist, and an unlisted symbol fails the build.
 - `.github/workflows/qemu.yml`: builds the modules for one KMI, derives a
   bootable `Image` from the DDK `vmlinux` and boots it under QEMU with the
-  modules in the initramfs; every module must load. CI-only, never publishes.
+  modules in the initramfs; it also reports which hook targets a kprobe can
+  attach to (`kprobe-coverage.txt`). CI-only, never publishes.
 - `module/kmi.sh`: one shared KMI detection routine used by `customize.sh`
   and `service.sh` alike.
 

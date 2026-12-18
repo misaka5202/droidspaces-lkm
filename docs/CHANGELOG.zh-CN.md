@@ -19,6 +19,11 @@
 
 ### 新增
 
+- `hk_kprobe_lookup()`：第三条解析路径，用一次性 kprobe 借内核自己的符号表解析；
+  `hk_resolve()` 在消费者解析器和 kallsyms 遍历都失败时使用它。
+- `kallrecon` 支持安装时传入 `klp_addr` 参数，由安装器从 `/proc/kallsyms` 读取。
+- `scripts/symcheck.allow`：所有模块的未定义内核符号都要对照这份白名单，未登记的
+  符号直接让构建失败。
 - `.github/workflows/qemu.yml`：编一个 KMI 的模块，用 DDK 的 `vmlinux` 取出可启动的
   `Image`，在 QEMU 里带着 initramfs 启动并逐个加载模块。只跑测试，从不发布。
 - `module/kmi.sh`：`customize.sh` 与 `service.sh` 共用的一份 KMI 推导逻辑。
