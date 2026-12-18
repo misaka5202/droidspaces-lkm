@@ -25,18 +25,23 @@ HFILES := hk/hk.o hk/hk_ptr.o hk/hk_patch.o hk/hk_inline.o \
 # 默认两个都编；CI 传 MODULE=<name> 只编一个
 MODULE ?= all
 
-# 只有 pids 链 hk 引擎：inline 路由只服务 cgroup_can_fork（pids 的执行层）。
-# cpu 只有 cgroup_rmdir 一个冷路径探针，不背这几百 KB。
+# 两个模块都链 hk 引擎：common.c 的探针解析现在调用 hk_resolve，
+# 它必须由同一模块内的 hk 提供；cpu 只有 cgroup_rmdir 一个冷路径探针，
+# 多的只是体积。
+#
+# Both modules link the hk engine now: common.c resolves probes through
+# hk_resolve, which has to come from the same module; cpu only has the cold
+# cgroup_rmdir probe, so the cost is size alone.
 ifeq ($(MODULE),droid_lkm_pids)
 obj-m := droid_lkm_pids.o
 droid_lkm_pids-y := pids_mod.o common.o $(HFILES) $(KR_OBJS)
 else ifeq ($(MODULE),droid_lkm_cpu)
 obj-m := droid_lkm_cpu.o
-droid_lkm_cpu-y := cpu_mod.o common.o $(KR_OBJS)
+droid_lkm_cpu-y := cpu_mod.o common.o $(HFILES) $(KR_OBJS)
 else
 obj-m := droid_lkm_pids.o droid_lkm_cpu.o
 droid_lkm_pids-y := pids_mod.o common.o $(HFILES) $(KR_OBJS)
-droid_lkm_cpu-y  := cpu_mod.o  common.o $(KR_OBJS)
+droid_lkm_cpu-y  := cpu_mod.o  common.o $(HFILES) $(KR_OBJS)
 endif
 
 ccflags-y += -I$(src) -I$(src)/hk -I$(src)/kallrecon
