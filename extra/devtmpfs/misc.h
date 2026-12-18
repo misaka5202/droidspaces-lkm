@@ -13,7 +13,7 @@
 #include <linux/kernel.h>
 #include <linux/printk.h>
 
-#include "kallrecon/core.h"
+#include "hk.h"
 
 #define DROID_LKM_MISC_TAG "devtmpfs_lkm"
 
@@ -32,10 +32,20 @@ extern bool droid_lkm_misc_verbose;
 				##__VA_ARGS__);                               \
 	} while (0)
 
-/* 未导出的内核符号按名字解析, 等价于 kallsyms_lookup_name */
+/*
+ * 未导出的内核符号按名字解析。
+ *
+ * 走 hk 层而不是直接调 KallRecon：hk_resolve 先问消费者装的解析器，没有就
+ * 遍历 kallsyms，再不行还对符号下一次一次性 kprobe。这让 devtmpfs 不再
+ * 依赖 KallRecon 的 klp 指针。
+ *
+ * Resolved through the hk layer instead of KallRecon's klp pointer: hk asks the
+ * consumer's resolver, then walks kallsyms, then falls back to a one-shot
+ * kprobe on the symbol.
+ */
 static inline unsigned long __nocfi droid_lkm_misc_sym(const char *name)
 {
-	return kallrecon_klp_call(name);
+	return hk_resolve(name);
 }
 
 /*
