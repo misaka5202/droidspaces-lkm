@@ -25,6 +25,7 @@
 #include <linux/string.h>
 
 #include "hk.h"
+#include "hk_cfi.h"
 #include "hk_kprobe.h"
 #include "kallrecon/core.h"
 
@@ -144,6 +145,8 @@ static void poc_run(void)
 		return;
 	}
 	poc_addr = (unsigned long)poc_hook.kp.addr;
+	/* the replacement is reached by a branch, so CFI checks its entry */
+	pr_info("KPROBE-POC cfi_bypass=%d\n", hk_cfi_bypass());
 	init_completion(&poc_done);
 	poc_task = kthread_run(poc_thread, (void *)poc_addr, "kpoc");
 	if (IS_ERR(poc_task)) {
