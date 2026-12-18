@@ -130,12 +130,12 @@ static __nocfi struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type
  * pointers, so the call site cannot match the target's type hash. */
 static __nocfi int droid_lkm_devtmpfs_register(struct file_system_type *type)
 {
-	return droid_lkm_devtmpfs_register(type);
+	return droid_lkm_devtmpfs_ks.register_filesystem(type);
 }
 
 static __nocfi int droid_lkm_devtmpfs_unregister(struct file_system_type *type)
 {
-	return droid_lkm_devtmpfs_unregister(type);
+	return droid_lkm_devtmpfs_ks.unregister_filesystem(type);
 }
 
 /*
