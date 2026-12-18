@@ -14,6 +14,9 @@
 #include <linux/printk.h>
 
 #include "hk.h"
+/* core.h keeps the vendor declarations this file relies on (e.g. safe_read);
+ * the lookup itself no longer goes through it. */
+#include "kallrecon/core.h"
 
 #define DROID_LKM_MISC_TAG "devtmpfs_lkm"
 
