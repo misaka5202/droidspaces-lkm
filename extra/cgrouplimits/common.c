@@ -30,6 +30,8 @@
  * 而且它在 kr 初始化完成前是 NULL，必须判空。
  */
 extern unsigned long (*kallrecon_klp_fn)(const char *name);
+/* __nocfi wrapper around the resolved kallsyms_lookup_name, see kallrecon/core.h */
+unsigned long kallrecon_klp_call(const char *name);
 
 bool __nocfi ctl_read_ptr(unsigned long addr, unsigned long *out)
 {
