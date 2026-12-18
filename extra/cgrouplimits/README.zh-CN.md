@@ -1,6 +1,6 @@
 # cgroup 限制仿真（`--cpus` / `--pids-limit`）
 
-[English](README.md)
+[English](README.md) | **简体中文**
 
 在 `CONFIG_CFS_BANDWIDTH=n`、`CONFIG_CGROUP_PIDS=n` 的原厂内核上，让
 Droidspaces 的 `--cpus` 与 `--pids-limit` 实际生效。

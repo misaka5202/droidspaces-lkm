@@ -2,11 +2,15 @@ name: Continuous Integration
 run-name: CI · ${{ github.ref_name }}
 
 # 持续集成：推代码、开 PR 时验证"能不能编过"。
-#
 # 这个工作流**永远不会发布任何东西**——没有 tag、没有 release、没有
 # update.json 改动。产物只作为 Actions artifact 保留，方便人工下载试装。
-#
 # 真发布走 release.yml（打 tag 触发），而且只发 pre-release。
+#
+# Continuous integration: verify that a push or PR still compiles.
+# This workflow **never publishes anything** - no tag, no release, no
+# update.json change. Its outputs stay as Actions artifacts for manual
+# download and test installs. Real releases go through release.yml
+# (triggered by a tag) and are pre-releases only.
 
 on:
   push:
@@ -19,12 +23,16 @@ on:
   workflow_dispatch:
     inputs:
       kmis:
-        description: '要验证的 KMI（逗号分隔）。日常测试编一个就够了'
+        # 要验证的 KMI（逗号分隔）。日常测试编一个就够了。
+        # KMIs to verify (comma separated). One is enough for day-to-day tests.
+        description: '要验证的 KMI（逗号分隔）。日常测试编一个就够了 / KMIs to verify (comma separated); one is enough for daily tests'
         required: false
         type: string
         default: 'android14-6.1'
       full_matrix:
-        description: '构建全部 KMI（默认只编一个，发布才需要全量）'
+        # 构建全部 KMI（默认只编一个，发布才需要全量）。
+        # Build every KMI (default builds one; the full matrix is for releases).
+        description: '构建全部 KMI（默认只编一个，发布才需要全量）/ Build the full KMI matrix (default: one KMI)'
         required: false
         type: boolean
         default: false
@@ -48,10 +56,22 @@ jobs:
       # 需要全量时勾 full_matrix，或手动指定 kmis。
       # 不要用 '' 作哨兵：GitHub 表达式里空串是 falsy，
       # `true && '' || X` 会求值成 X —— 全量开关就这么静默失效过。
+      #
+      # CI is the fast "does this still compile" check, not a pre-release
+      # regression. One KMI by default: pulling the DDK image is a fixed
+      # cost per build (~54s measured), seven KMIs pay it seven times, and
+      # the critical path is the slowest one - the full matrix finishes no
+      # earlier, it just burns more runner minutes. Tick full_matrix or set
+      # kmis when you need everything. Never use '' as a sentinel: the empty
+      # string is falsy in GitHub expressions, so `true && '' || X` evaluates
+      # to X - that is exactly how the full-matrix switch silently failed.
       kmis: ${{ inputs.full_matrix && 'all' || (inputs.kmis || 'android14-6.1') }}
-      package: false   # CI 不做模块打包，产物只留 ko-* artifact
+      # CI 不做模块打包，产物只留 ko-* artifact。
+      # CI does not package modules; only ko-* artifacts are produced.
+      package: false
 
-  # 汇总一次，让 PR 上能一眼看到各 KMI 产出了哪些 .ko
+  # 汇总一次，让 PR 上能一眼看到各 KMI 产出了哪些 .ko。
+  # Aggregate once so a PR shows at a glance which .ko each KMI produced.
   summarize:
     name: Summarize artifacts
     needs: [build]
@@ -82,7 +102,7 @@ jobs:
               echo "| \`$mod\` | \`$kmi\` | $sz | \`$vm\` |" >> "$GITHUB_STEP_SUMMARY"
             done
           else
-            echo "No `.ko` artifacts were produced." >> "$GITHUB_STEP_SUMMARY"
+            echo "No \`.ko\` artifacts were produced." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo >> "$GITHUB_STEP_SUMMARY"
-          echo "See the run artifacts. CI never publishes; releases are cut from a tag via `release.yml`." >> "$GITHUB_STEP_SUMMARY"
+          echo "See the run artifacts. CI never publishes; releases are cut from a tag via \`release.yml\`." >> "$GITHUB_STEP_SUMMARY"

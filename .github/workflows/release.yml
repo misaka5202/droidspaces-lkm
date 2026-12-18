@@ -9,7 +9,15 @@ run-name: Release ${{ inputs.tag || github.ref_name }}
 #
 # 与 ci.yml 的区别：ci 只编译验证、产物留 artifact；这里会创建 GitHub
 # Release 并上传 .ko / 模块 zip / 源码快照。
-
+#
+# Real release: only a tag reaches this workflow.
+#
+# For now it publishes **pre-releases only** (the GitHub Pre-release flag),
+# because no build has passed a full on-device regression yet. Once a stable
+# build exists, drop --prerelease from the gh release create call below.
+#
+# Difference from ci.yml: CI only compiles and keeps artifacts; this creates a
+# GitHub Release and uploads the .ko files / module zip / source snapshot.
 on:
   push:
     tags:
@@ -18,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag，例如 v0.1.0'
+        description: '要发布的 tag，例如 v0.1.0 / Tag to publish, e.g. v0.1.0'
         required: true
         type: string
 
@@ -37,6 +45,9 @@ jobs:
       package: true
       # 把 tag 写进模块包的 module.prop，否则所有版本都报同一个固定号，
       # 用户贴日志时无法区分装的是哪个构建（issue #2 就这么被带偏过）
+      # Write the tag into the packaged module.prop; otherwise every version
+      # reports the same fixed number and users cannot tell builds apart in
+      # logs (that is how issue #2 was misled).
       version: ${{ inputs.tag || github.ref_name }}
 
   publish:
@@ -51,6 +62,11 @@ jobs:
         # Package job 已经把 .ko、模块 zip 和源码快照都做好了（artifact
         # droidspaces-lkm-dist）。这里不再重新打包一遍 —— 之前那版会重新
         # 压所有 zip 和源码快照，多花约 35 秒，而且两份逻辑容易走偏。
+        #
+        # The package job already produced the .ko files, the module zip and
+        # the source snapshot (artifact droidspaces-lkm-dist). Do not repackage
+        # here - the old version re-zipped everything, cost ~35s extra and let
+        # the two copies drift apart.
         uses: actions/download-artifact@v8
         with:
           name: droidspaces-lkm-dist
@@ -60,8 +76,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh dist/
-          compgen -G "dist/*.zip" > /dev/null || { echo "::error::没有模块包"; exit 1; }
-          compgen -G "dist/*.ko" > /dev/null || { echo "::error::没有 .ko"; exit 1; }
+          compgen -G "dist/*.zip" > /dev/null || { echo "::error::没有模块包 / no module zip"; exit 1; }
+          compgen -G "dist/*.ko" > /dev/null || { echo "::error::没有 .ko / no .ko"; exit 1; }
 
       - name: Create pre-release
         env:
@@ -80,6 +96,12 @@ jobs:
           # 正式版本，任何发布都只能是预览版。
           # 标题只写 tag（与 zram-lkm 一致）：KernelSU 的更新弹窗显示的是
           # update.json 的 changelog，Release 标题不参与更新判断，保持简洁。
+          #
+          # --prerelease is required for now: no build has passed a full
+          # on-device regression, so every release is a preview. The title is
+          # just the tag (same as zram-lkm): the KernelSU popup reads
+          # update.json's changelog, the Release title plays no part in update
+          # detection, so keep it short.
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
@@ -103,6 +125,26 @@ jobs:
   # 写包时一并落盘，与包内完全一致），从 CHANGELOG 里切当前版本那一段。
   #
   # 提交带 [skip ci]，避免又触发一轮 CI。
+  #
+  # Sync update.json and docs/CHANGELOG-latest.md after publishing.
+  #
+  # Those two files are what the KernelSU update popup actually reads (it
+  # ignores the GitHub Release body):
+  #   update.json versionCode decides whether an update is offered
+  #   update.json changelog   decides what the popup shows
+  #
+  # Hand maintenance failed twice:
+  #   1. versionCode written with 10 digits (2026111700) while the package had
+  #      12 (202611170004). Numerically 2.0e9 < 2.026e11, so KernelSU always
+  #      considered itself up to date and users never saw the update.
+  #   2. changelog pointed at the whole CHANGELOG.md (64 KB of history) - a wall
+  #      of text in the popup.
+  #
+  # So versionCode now comes from the build output (dist/version-code.txt,
+  # written by build.yml while packaging, identical to the package) and the
+  # changelog is the current version's section cut out of the CHANGELOG.
+  #
+  # The commit carries [skip ci] so it does not trigger another CI run.
   # ---------------------------------------------------------------------------
   publish-meta:
     name: Update release metadata
@@ -133,7 +175,9 @@ jobs:
           echo "tag: $TAG"
           test -f dist/version-code.txt || {
             echo "::error::dist/version-code.txt 缺失 —— build.yml 的打包步骤没写它，"
+            echo "::error::dist/version-code.txt missing - the build.yml package step did not write it,"
             echo "::error::无法保证 update.json 与包内 versionCode 一致"
+            echo "::error::so update.json cannot be guaranteed to match the package versionCode"
             exit 1
           }
           python3 scripts/gen_release_meta.py --version "$TAG" --dist dist
@@ -145,9 +189,9 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add docs/CHANGELOG-latest.md update.json
           if git diff --cached --quiet; then
-            echo "元数据无变化，跳过提交"
+            echo "元数据无变化，跳过提交 / metadata unchanged, skipping commit"
           else
             git commit -m "release: 同步 update.json 与 CHANGELOG-latest.md [skip ci]"
             git push
-            echo "已推送"
+            echo "已推送 / pushed"
           fi

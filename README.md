@@ -1,5 +1,7 @@
 # Droidspaces LKM
 
+**English** | [简体中文](README.zh-CN.md)
+
 > **Out-of-tree kernel modules restoring the container facilities vendor GKI
 > kernels compile out** — PID/IPC namespaces, devtmpfs, macvlan, IPv6 NAT, plus
 > emulated pids/cpu cgroup controllers where the config paths are deleted.
@@ -9,8 +11,6 @@
 
 > [![Build](https://github.com/misaka5202/droidspaces-lkm/actions/workflows/build.yml/badge.svg)](https://github.com/misaka5202/droidspaces-lkm/actions/workflows/build.yml)
 
-> **English** | [简体中文](README.zh-CN.md)
-
 ---
 
 ## User documentation
@@ -18,8 +18,8 @@
 | Document | What it covers |
 |----------|----------------|
 | [Releases](../../releases/latest) | pre-release downloads: combined + per-KMI zips + source snapshot |
-| [KMI coverage](docs/KMI-COVERAGE.en.md) | the exact per-KMI build matrix and the per-KMI build traps |
-| [Desktop & Anland guide](docs/ANLAND-DEPLOY.en.md) | Wayland desktop deployment, failure table, container tmpfs limits |
+| [KMI coverage](docs/KMI-COVERAGE.md) | the exact per-KMI build matrix and the per-KMI build traps |
+| [Desktop & Anland guide](docs/ANLAND-DEPLOY.md) | Wayland desktop deployment, failure table, container tmpfs limits |
 | [Mali namespace fix](extra/mali_nsfix/README.md) | mechanism, measurements, dry-run diagnostics |
 | [cgroup limits](extra/cgrouplimits/README.md) | pids/cpu emulation: guarantees and limitations |
 | [Changelog](docs/CHANGELOG.md) | what each release fixed (Chinese-first; every entry opens with a one-line summary) |
@@ -291,7 +291,7 @@ sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # one-screen state
 > **arm64 only.** Non-GKI kernels and non-ARM64 devices are not supported.
 
 Every module is built for every KMI from that KMI's own kernel source tree in
-the DDK image; see [docs/KMI-COVERAGE.md](docs/KMI-COVERAGE.en.md) for the exact
+the DDK image; see [docs/KMI-COVERAGE.md](docs/KMI-COVERAGE.md) for the exact
 matrix and the per-KMI build traps.
 
 > [!WARNING]
@@ -710,7 +710,7 @@ actually use the GPU depends on the driver stack:
   and only needs `mali_nsfix`, not `vkms`.
 
 Deployment notes for a Wayland desktop over anland:
-[docs/ANLAND-DEPLOY.md](docs/ANLAND-DEPLOY.en.md).
+[docs/ANLAND-DEPLOY.md](docs/ANLAND-DEPLOY.md).
 
 ---
 

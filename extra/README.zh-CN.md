@@ -1,6 +1,6 @@
 # `extra/` — 可加载模块
 
-[English](README.md)
+[English](README.md) | **简体中文**
 
 由 `scripts/build_modules.sh` 针对各受支持 KMI 构建的树外模块。均不需要重编内核
 或刷写 boot 镜像。

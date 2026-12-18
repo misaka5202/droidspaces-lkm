@@ -1,5 +1,7 @@
 # ORIGIN — where extra/kallrecon/ comes from
 
+**English** | [简体中文](ORIGIN.zh-CN.md)
+
 Vendored from **Dere3046/KallRecon**  
 <https://github.com/Dere3046/KallRecon> — "reconstruct kallsyms on ARM64 GKI,
 depends only on `sprint_symbol`". Licensed GPL-2.0.

@@ -1,25 +1,30 @@
-# 高通设备上跑 anland 桌面
+# Running an anland desktop on Qualcomm devices
 
-调研结论，基于对 anland / Droidspaces / Desktop-builder 源码和 CI 的阅读。
-**尚未在高通真机上实测完成**（设备在测试过程中断开）。
+**English** | [简体中文](QUALCOMM-ANLAND.zh-CN.md)
 
-> **这是历史记录，不是当前状态。** 文中的「5 个 LKM」「4 个加载正常」等描述
-> 对应当时那次测试（模块只有 5 个）。现在模块已增至 **8 个**：新增
-> `droid_lkm_pids` / `droid_lkm_cpu` / `uart_guard`，其中 `uart_guard` 防的
-> 正是文档里那些 tty 相关的厂商内核缺陷。当前模块清单见
-> [README.zh-CN.md](../README.zh-CN.md)。
+Research conclusion based on reading the anland / Droidspaces / Desktop-builder
+source and CI. **Not yet verified on real Qualcomm hardware** (the device
+disconnected during testing).
 
-## 结论速览
+> **This is a historical record, not the current state.** Statements like
+> "5 LKMs" and "4 loaded fine" describe that earlier test, when there were only
+> 5 modules. There are now **8**: `droid_lkm_pids` / `droid_lkm_cpu` /
+> `uart_guard` were added, and `uart_guard` is exactly what guards against the
+> tty-related vendor kernel bugs described here. For the current module list
+> see [README.zh-CN.md](../README.zh-CN.md).
 
-| 项目 | 高通（kgsl/turnip） | 联发科（Mali，我们已实测） |
+## Summary at a glance
+
+| Item | Qualcomm (kgsl/turnip) | MediaTek (Mali, already verified) |
 |------|-------------------|------------------------|
-| render node | **原生就有** `/dev/dri/renderD128` | 需要 `vkms.ko` 补 |
-| GPU 驱动 | Turnip（Mesa 的 Vulkan） | llvmpipe 软件渲染 |
-| `DRI_PRIME` 类配置 | `MESA_LOADER_DRIVER_OVERRIDE=kgsl` | 必须删掉，改 `swrast` |
-| 镜像适配 | **现有镜像已原生支持** | 需要手工改 `/etc/environment` |
-| 预期性能 | 比 Mali 好（有真实 GPU 加速） | 142% CPU 软件渲染 |
+| render node | **native** `/dev/dri/renderD128` | needs `vkms.ko` to fill the gap |
+| GPU driver | Turnip (Mesa's Vulkan) | llvmpipe software rendering |
+| `DRI_PRIME`-style settings | `MESA_LOADER_DRIVER_OVERRIDE=kgsl` | must be removed, switch to `swrast` |
+| image support | **existing images support it natively** | `/etc/environment` must be edited by hand |
+| expected performance | better than Mali (real GPU acceleration) | 142% CPU software rendering |
 
-**高通反而更简单** —— anland 的 KDE backend 注释直接写明了这条路：
+**Qualcomm is actually the easier case** — the anland KDE backend comment
+spells this path out directly:
 
 ```cpp
 // anland_backend.cpp:70-71
@@ -27,41 +32,46 @@
  * is the msm node exposed at /dev/dri/renderD128.
 ```
 
-> 补充（2026-11）：`vkms` 现在是**默认不加载**的，需要时在模块目录放一个
-> `enable_vkms` 才装。所以高通上连「会不会被自动跳过」这个问题都不存在了 ——
-> 它根本不会被尝试。下面的分析解释的是**为什么高通从来不需要它**，仍然成立。
+> Addendum (2026-11): `vkms` is now **not loaded by default**; drop an
+> `enable_vkms` file into the module directory to install it when needed. So on
+> Qualcomm even the question "would it be skipped automatically" no longer
+> exists — it is never attempted at all. The analysis below explains **why
+> Qualcomm never needed it**, and still holds.
 
-## 为什么高通不需要 vkms
+## Why Qualcomm does not need vkms
 
-`vkms.ko` 存在的唯一理由是：厂商内核只开了 `CONFIG_DRM_MALI_DISPLAY`
-（或类似），创建了 `card0` 但没有 render minor。而 Wayland 合成器硬性要求
-一个可读写的 render node。
+The sole reason `vkms.ko` exists: a vendor kernel enabled only
+`CONFIG_DRM_MALI_DISPLAY` (or similar), creating `card0` without a render
+minor. Wayland compositors, however, hard-require a read-write render node.
 
-高通设备上 Adreno 的 kgsl 驱动**本来就同时创建 card 和 render node**：
+On Qualcomm devices the Adreno kgsl driver **already creates both card and
+render node**:
 
 ```
 crw-rw-rw- root graphics 226,   0  card0        
 crw-rw-rw- root graphics 226, 128  renderD128   ← 原生
 ```
 
-所以 `vkms` 对高通**不仅没必要，还可能干扰**——它会额外创建一个
-`card1` + `renderD129`，如果 `ANLAND_DRM_DEVICE` 没指对，合成器可能打开错的
-那个设备。
+So `vkms` on Qualcomm is **not only unnecessary, it can interfere** — it creates
+an extra `card1` + `renderD129`, and if `ANLAND_DRM_DEVICE` points at the wrong
+one, the compositor may open the wrong device.
 
-### 建议
+### Recommendation
 
-高通设备**不要加载 vkms**：
+On Qualcomm devices, **do not load vkms**:
 
 ```bash
 # 从 service.sh 里去掉这一行
 # load_mod vkms ""
 ```
 
-或者保留加载但确保 `ANLAND_DRM_DEVICE=/dev/dri/renderD128`（Adreno 那个）。
+Or keep loading it but make sure `ANLAND_DRM_DEVICE=/dev/dri/renderD128` (the
+Adreno one).
 
-## 镜像从哪来：三层架构
+## Where the images come from: the three-layer architecture
 
-这是「fork 改 CI 发放镜像」这个问题的核心答案。
+This is the core answer to the question "fork the repo and change CI to publish
+images".
 
 ```
 第 1 层  droidspaces-package        (Goldzxcbug)
@@ -84,12 +94,13 @@ crw-rw-rw- root graphics 226, 128  renderD128   ← 原生
          └── 只有 ci.yml（测编译），**不产镜像**
 ```
 
-**关键点：anland 组件和 rootfs 镜像是分开发布的。** 如果你想改 anland
-本身（比如给 Mali 打补丁），不用重建镜像，只发第 1 层的包即可。
+**Key point: anland components and rootfs images are released separately.** If
+you want to change anland itself (say, to patch Mali), there is no need to
+rebuild images — just publish the layer-1 packages.
 
-## 现有镜像对高通的支持情况
+## How well the existing images support Qualcomm
 
-`Debian-13.Dockerfile` 里这段就是给高通的：
+This block in `Debian-13.Dockerfile` is written for Qualcomm:
 
 ```dockerfile
 RUN if [ "$ENABLE_mesa_ARG" = "true" ] && [ "$DISPLAY_BACKEND" = "anland-wayland" ]; then \
@@ -104,24 +115,24 @@ RUN if [ "$ENABLE_8gen2_wayland_ARG" = "true" ]; then \
     fi
 ```
 
-`build-rootfs-all-wayland.yml` 传的参数：
+Parameters passed by `build-rootfs-all-wayland.yml`:
 
 ```yaml
 enable_mesa: true              # → kgsl 三行会写入，高通开箱可用
 enable_8gen2_wayland: false    # → 花屏修复默认关
 ```
 
-**所以现成的镜像直接就能在高通上跑，不需要改任何东西。**
+**So the existing images run on Qualcomm as-is, with no changes needed.**
 
-> 这三行 kgsl 配置正是我给 Find X7 删掉的东西 —— 删它是对的（Mali 上没有
-> kgsl 节点），但它本来就不是错的，只是写给高通用的。「一个镜像通吃所有
-> SoC」这件事本身不成立。
+> These three kgsl lines are exactly what I removed for Find X7 — removing them
+> was right (there is no kgsl node on Mali), but they were never wrong, just
+> written for Qualcomm. "One image for every SoC" simply does not hold.
 
-## 如果要多设备通用：两个方案
+## Making it work across devices: two options
 
-### 方案 A：运行时探测（推荐，改动最小）
+### Option A: runtime detection (recommended, smallest change)
 
-在 rootfs 里加一个启动脚本，按 GPU 类型决定用哪套配置：
+Add a startup script in the rootfs that chooses the configuration by GPU type:
 
 ```sh
 #!/bin/sh
@@ -138,12 +149,13 @@ elif ls /dev/mali0 >/dev/null 2>&1; then
 fi
 ```
 
-在 Dockerfile 里改成无条件写这个脚本 + 在 `start-desktop-session` 里调用。
-**好处：一个镜像通吃，不用维护两套。**
+In the Dockerfile, write this script unconditionally + call it from
+`start-desktop-session`. **Benefit: one image for everything, no second set to
+maintain.**
 
-### 方案 B：fork 后加矩阵维度
+### Option B: fork and add a matrix dimension
 
-在 `build-rootfs-all-wayland.yml` 的 `with:` 里加一个 `gpu_vendor` 参数：
+Add a `gpu_vendor` parameter to `with:` in `build-rootfs-all-wayland.yml`:
 
 ```yaml
 strategy:
@@ -153,7 +165,8 @@ with:
   gpu_vendor: ${{ matrix.gpu }}
 ```
 
-`build-rootfs-core.yml` 里加 `gpu_vendor` 输入，传给 Dockerfile：
+Add a `gpu_vendor` input in `build-rootfs-core.yml` and pass it to the
+Dockerfile:
 
 ```dockerfile
 RUN case "$GPU_VENDOR" in \
@@ -162,20 +175,20 @@ RUN case "$GPU_VENDOR" in \
     esac
 ```
 
-**代价：镜像数量翻倍（每个发行版 × 2），Release 体积也翻倍。**
+**Cost: twice as many images (each distro × 2), and twice the Release size.**
 
-### 我的建议
+### My recommendation
 
-**方案 A**。理由：
+**Option A.** Reasons:
 
-1. 现有 `ENABLE_mesa` 开关已经在写 kgsl 了，加个探测脚本成本很低
-2. 镜像数量不翻倍（现在 20 个资产已经不小）
-3. 用户不需要知道自己是什么 SoC —— 这正是「一个包通吃」应该做的事
-4. 探测条件很简单（`/dev/kgsl-3d0` vs `/dev/mali0`），不容易出错
+1. The existing `ENABLE_mesa` switch already writes kgsl, so a detection script is cheap to add
+2. The image count does not double (the current 20 assets are already a lot)
+3. Users should not need to know which SoC they have — that is exactly what "one package for everything" should do
+4. The detection condition is simple (`/dev/kgsl-3d0` vs `/dev/mali0`), so it is hard to get wrong
 
-## 高通设备实测清单
+## Qualcomm device test checklist
 
-设备：高通 SoC（`pineapple` 平台，SM8650 级）
+Device: Qualcomm SoC (`pineapple` platform, SM8650 class)
 
 ```
 内核       6.1.138-android14-11   → KMI android14-6.1
@@ -184,21 +197,21 @@ render node /dev/dri/renderD128（原生）
 Root       KernelSU（/system/bin/su）
 ```
 
-### 已确认
+### Confirmed
 
 - ✅ `droidspaces check` → **All required features found!**
-  （`lkm4ctr` 补的 PID/IPC namespace 生效，`devtmpfs_lkm` 的 devtmpfs 生效）
-- ✅ 5 个 LKM 中 4 个加载正常：`lkm4ctr` / `devtmpfs_lkm` / `ip6table_nat` / `vkms`
-- ✅ `anland-daemon` 模块和 `com.anland.consumer` 都已安装
+  (the PID/IPC namespace shim from `lkm4ctr` works, and so does devtmpfs from `devtmpfs_lkm`)
+- ✅ 4 of the 5 LKMs load fine: `lkm4ctr` / `devtmpfs_lkm` / `ip6table_nat` / `vkms`
+- ✅ Both the `anland-daemon` module and `com.anland.consumer` are installed
 
-### 待验证
+### Pending verification
 
-- ⬜ 创建容器 + 跑 Hyprland
-- ⬜ anland 握手（producer/consumer）
-- ⬜ Turnip GPU 加速实际效果
-- ⬜ `macvlan` 加载（见下）
+- ⬜ Create the container + run Hyprland
+- ⬜ anland handshake (producer/consumer)
+- ⬜ Real Turnip GPU acceleration
+- ⬜ `macvlan` loading (see below)
 
-## macvlan 在这台设备上加载失败
+## macvlan fails to load on this device
 
 ```
 $ insmod macvlan-android14-6.1.ko
@@ -212,27 +225,29 @@ macvlan: Unknown symbol ip_check_defrag (err -2)
 macvlan: Unknown symbol ndo_dflt_fdb_dump (err -2)
 ```
 
-**原因：`CONFIG_TRIM_UNUSED_KSYMS=y`。** 厂商内核没用到这 5 个符号，就把
-它们的 `EXPORT_SYMBOL` 条目裁掉了。
+**Cause: `CONFIG_TRIM_UNUSED_KSYMS=y`.** The vendor kernel never uses these 5
+symbols, so their `EXPORT_SYMBOL` entries were trimmed.
 
-关键：**这 5 个符号本身还在内核里**（`/proc/kallsyms` 能查到），只是没导出：
+Key point: **the 5 symbols themselves are still in the kernel** (they can be
+found in `/proc/kallsyms`), just not exported:
 
 ```bash
 $ grep -cw dev_uc_add_excl /proc/kallsyms
 1
 ```
 
-### 修法：复用 KallRecon
+### Fix: reuse KallRecon
 
-`extra/net_ip6nat/kr/` 里那套 `KallRecon` 就是解决这个问题的框架 —— 它能从
-`kallsyms` 里恢复地址，再用 `-include` 宏把调用重定向到 shim。`ip6table_nat`
-已经用它自解析了 9 个符号：
+The `KallRecon` framework in `extra/net_ip6nat/kr/` is exactly the framework for
+this problem — it recovers addresses from `kallsyms` and then redirects calls to
+a shim with `-include` macros. `ip6table_nat` already uses it to self-resolve 9
+symbols:
 
 ```
 [ip6t-nat-shim] self-resolved 9/9 symbols
 ```
 
-给 macvlan 套同样的做法即可。需要 shim 的 5 个函数签名：
+Apply the same approach to macvlan. The 5 function signatures the shim needs:
 
 ```c
 int  dev_uc_add_excl(struct net_device *dev, const unsigned char *addr);
@@ -244,16 +259,17 @@ void ndo_dflt_fdb_dump(struct sk_buff *skb, struct netlink_callback *cb,
                        int *idx);
 ```
 
-`macvlan` 是 `--net=macvlan` 才需要的可选能力，缺它不影响容器启动和桌面显示。
+`macvlan` is an optional capability needed only for `--net=macvlan`; lacking it
+does not affect container startup or desktop display.
 
-## 待办
+## TODO
 
-1. 设备连回后按下面的顺序实测 anland
-2. 如果 Turnip 跑通，考虑给 `droidspaces-lkm` 的 `service.sh` 加高通分支
-   （高通不加载 vkms）
-3. 给 macvlan 套 KallRecon（可选）
+1. Once the device reconnects, test anland in the order below
+2. If Turnip works, consider adding a Qualcomm branch to `service.sh` in `droidspaces-lkm`
+   (Qualcomm does not load vkms)
+3. Apply KallRecon to macvlan (optional)
 
-### 实测步骤
+### Test steps
 
 ```bash
 # 1) 解压 rootfs
@@ -284,7 +300,7 @@ su -c 'am start -n com.anland.consumer/.MainActivity'
 su -c 'tail -f /data/local/Droidspaces/Logs/qc/anland'
 ```
 
-期望看到：
+Expected output:
 
 ```
 daemon: producer connected
@@ -293,5 +309,5 @@ daemon: fds delivered to producer
 daemon: screen info <宽>x<高> fmt=1
 ```
 
-然后 `hyprctl monitors` 应该显示 `ANLAND-1`，`GL_RENDERER` 应该是
-Turnip/Adreno 而不是 llvmpipe。
+Then `hyprctl monitors` should show `ANLAND-1`, and `GL_RENDERER` should be
+Turnip/Adreno rather than llvmpipe.

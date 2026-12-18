@@ -1,6 +1,6 @@
 # mali_nsfix
 
-[English](README.md)
+[English](README.md) | **简体中文**
 
 重定向 Mali `kbase` 驱动发起的 `find_get_pid()` 调用，使 GPU context 能在 PID
 命名空间内创建，无需重新构建厂商模块。

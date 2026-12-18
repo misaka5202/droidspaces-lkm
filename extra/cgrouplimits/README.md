@@ -1,6 +1,6 @@
 # cgroup Limits Emulation (`--cpus` / `--pids-limit`)
 
-[中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md)
 
 Makes Droidspaces' `--cpus` and `--pids-limit` functional on stock kernels
 built with `CONFIG_CFS_BANDWIDTH=n` and `CONFIG_CGROUP_PIDS=n`.

@@ -255,7 +255,7 @@ zh)
     M_CAP_DEVTMPFS="devtmpfs（已注册，挂载后 %s 个节点）"
     M_CAP_DEVTMPFS_NO="devtmpfs 未注册"
     M_CAP_TMPFS="tmpfs ACL/xattr（容器内 setfacl/setcap 可用）"
-    M_CAP_TMPFS_NO="tmpfs 无 ACL/xattr（容器内 setfacl/setcap 会失败；见 docs/ANLAND-DEPLOY.md 11.1）"
+    M_CAP_TMPFS_NO="tmpfs 无 ACL/xattr（容器内 setfacl/setcap 会失败；见 docs/ANLAND-DEPLOY.zh-CN.md 11.1）"
     M_CAP_TMPFS_NA="tmpfs ACL/xattr：读不到 /proc/config.gz"
     M_CAP_NF_NFT="nf_tables 已启用（iptables-nft 可用）"
     M_CAP_NF_NFT_MOD="nf_tables 是模块，iptables-nft 要等它加载后才可用"

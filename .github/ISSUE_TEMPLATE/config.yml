@@ -12,5 +12,5 @@ contact_links:
     about: Read the Installation and Known limitations sections first; most reports are a KMI mismatch. 先看 README 的「安装」和「已知限制」，很多问题是 KMI 不匹配。
 
   - name: Kernel support matrix / 内核支持范围
-    url: https://github.com/misaka5202/droidspaces-lkm/blob/master/docs/KMI-COVERAGE.en.md
+    url: https://github.com/misaka5202/droidspaces-lkm/blob/master/docs/KMI-COVERAGE.md
     about: Which KMIs have artifacts and how far each has been verified. 哪些 KMI 有产物、各自验证到什么程度。

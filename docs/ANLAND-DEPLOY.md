@@ -1,147 +1,157 @@
-# anland Linux 桌面部署手册
+# anland Linux desktop deployment guide
 
-> **在 Mali 设备上部署 Anland 5.x Linux 桌面（Hyprland / KWin 等自带合成器）
-> 的完整手册**——内核侧用 droidspaces-lkm 的 `vkms` 提供 render node，宿主侧
-> 装 anland 模块与 APK，容器侧修 rootfs 的 GPU 配置，最后经 `anlandproxy`
-> 把画面接到 Android 显示端。
+**English** | [简体中文](ANLAND-DEPLOY.zh-CN.md)
 
-> **[English](ANLAND-DEPLOY.en.md)**
+> **The complete manual for deploying an Anland 5.x Linux desktop (Hyprland /
+> KWin and other self-composited desktops) on a Mali device** — the kernel side
+> uses droidspaces-lkm's `vkms` for a render node, the host side installs the
+> anland module and APKs, the container side fixes the rootfs GPU configuration,
+> and `anlandproxy` bridges the frames to the Android display app.
 
 ---
 
-## 相关文档
+## Documentation index
 
-| 文档 | 内容 |
+| Document | What it covers |
 |---|---|
-| [README.zh-CN.md](../README.zh-CN.md) | 本模块总览：模块表、安装、显示路线 |
-| [KMI-COVERAGE.md](KMI-COVERAGE.md) | 每个 KMI 的构建矩阵与陷阱 |
-| [6.x 镜像构建器](https://github.com/misaka5202/droidspaces-anland6-rootfs) | anland 6.x 路线（waylandbridge，不需要 vkms） |
-| [桌面与 Anland 指南](https://github.com/misaka5202/Droidspaces-anland6-rootfs/blob/main/docs/zh/桌面与Anland.md) | 6.x 宿主侧完整步骤 |
+| [README.md](../README.md) | module overview, install, display route |
+| [KMI-COVERAGE.md](KMI-COVERAGE.md) | per-KMI build matrix and traps |
+| [6.x image builder](https://github.com/misaka5202/droidspaces-anland6-rootfs) | the anland 6.x route (waylandbridge, no vkms needed) |
+| [Desktop and Anland guide](https://github.com/misaka5202/Droidspaces-anland6-rootfs/blob/main/docs/en/desktop-and-anland.md) | full 6.x host-side steps |
 
 ---
 
-## 1. 先读这里：5.x 与 6.x 是两条路线
+## 1. Read this first: 5.x and 6.x are two different routes
 
-anland 有两代，容器侧的部署方式**完全不同**，别混着看：
+anland has two generations and the container-side setup is **completely
+different** between them. Do not mix them.
 
-| | **5.x**（本文档） | **6.x** |
+| | **5.x** (this guide) | **6.x** |
 |---|---|---|
-| 显示协议 | 私有 Anland Display Protocol | **Wayland 本身** |
-| 合成器 | 必须**打过补丁的合成器**（如 Hyprland/KWin 的 anland backend） | **stock 合成器不用改** |
-| 连接方式 | `/run/display.sock` + bind mount | binder 传 fd，**没有 socket 文件** |
-| 窗口 | 整块屏幕投到一个 Android 窗口 | **每个窗口一个真正的 Android 窗口** |
-| 容器内组件 | 无（靠 patched 合成器） | `anlandx` 会话（wayland 链接 + rootless Xwayland + mini-wm） |
-| 宿主产物 | `anland-daemon.zip` + `anland-v5.apk`（`com.anland.consumer`） | `anland-awl.zip` + `anland-wayland.apk` + `anlandx.tar.gz`（6.x 从 **改版** `misaka5202/anland` 取，见下） |
+| Display protocol | private Anland Display Protocol | **Wayland itself** |
+| Compositor | requires a **patched compositor** (Hyprland/KWin with an anland backend) | **stock compositors work unmodified** |
+| Transport | `/run/display.sock` + bind mount | binder-passed fds, **no socket file** |
+| Windows | the whole screen maps to one Android window | **each window becomes a real Android window** |
+| Container side | nothing (the patched compositor does it) | an `anlandx` session (wayland link + rootless Xwayland + mini-wm) |
+| Host artifacts | `anland-daemon.zip` + `anland-v5.apk` (`com.anland.consumer`) | `anland-awl.zip` + `anland-wayland.apk` + `anlandx.tar.gz` (6.x comes from the **fork** `misaka5202/anland`, see below) |
 
-**5.x 的痛点**：那个 patched 合成器并不在公开的 `anland-kde-packages` 里。
-实测装了那批 deb 之后，`kwin_wayland` 二进制里一个 anland 字样都没有 —— 会话起来了、
-合成器也在跑，但画面没有出口，用户看到的就是黑屏。
+**The 5.x pain point:** that patched compositor is **not** published in the
+public `anland-kde-packages`. Measured: after installing those .debs, the
+`kwin_wayland` binary contains zero occurrences of "anland" — the session
+starts, the compositor runs, but there is no output path to the screen. The
+user sees a black screen.
 
-**6.x 绕开了这个死胡同**：把 Wayland 本身做成帧交换协议，宿主侧 `waylandbridge`
-（KernelSU 模块 `anland-awl`）通过 binder 把每个 `xdg_toplevel` 变成真正的
-Android 窗口，所以 stock 合成器不用改。
+**6.x sidesteps that dead end** by making Wayland itself the frame-exchange
+protocol: the host-side `waylandbridge` (KernelSU module `anland-awl`) turns
+every `xdg_toplevel` into a real Android window over binder, so stock
+compositors need no changes.
 
-**6.x 用改版，不要用上游 6.2**：上游的输入链有缺陷（软键盘文本到不了应用、
-xdg configure serial 为 0 导致窗口起不来、X11 应用读不到剪贴板），改版
-`misaka5202/anland` 全部修好，Release 以 `v6.2.N` 标记（shell
-`misaka5202/anland-shell` 为 `v1.1.N`）。镜像构建器见
-[`misaka5202/Droidspaces-anland6-rootfs`](https://github.com/misaka5202/Droidspaces-anland6-rootfs)。
+If you are on a **Mali / MediaTek device and cannot obtain a patched
+compositor**, prefer the 6.x route. The matching 6.x image builder lives at
+[`misaka5202/Droidspaces-anland6-rootfs`](https://github.com/misaka5202/Droidspaces-anland6-rootfs).
 
-如果你是 **Mali / MTK 设备且拿不到 patched 合成器**，优先考虑 6.x 路线。
-本仓库配套的 6.x 镜像构建器：
-[`misaka5202/Droidspaces-anland6-rootfs`](https://github.com/misaka5202/Droidspaces-anland6-rootfs)。
+**For 6.x use the fork, not upstream 6.2.** Upstream's input chain is broken
+(soft-keyboard text never reaches apps, xdg configure serial 0 means windows
+never appear, X11 apps cannot read the clipboard). The fork
+`misaka5202/anland` fixes all of it; releases are tagged `v6.2.N` (the shell,
+`misaka5202/anland-shell`, uses `v1.1.N`).
 
 ---
 
 ---
 
-## 2. 最终效果
+## 2. End result
 
 ```
-Android 屏幕显示:
+Android screen:
   ┌─────────────────────────┐
-  │ root@hypr:~# █          │   ← Linux 终端
+  │ root@hypr:~# █          │   <- Linux terminal
   │                         │
-  │   (foot 窗口 590x1217)   │
+  │   (foot window 590x1217)│
   └─────────────────────────┘
-  ESC  /  -  HOME ↑ END PGUP ⌨
-  TAB CTRL ALT ← ↓ → PGDN ⚙    ← anland 键盘条
+  ESC  /  -  HOME ^ END PGUP ⌨
+  TAB CTRL ALT <- v -> PGDN ⚙    <- anland keyboard bar
 ```
 
-已验证的渲染方式：
-| 方式 | GL_RENDERER | FPS (glmark2 640x480) |
+Verified rendering paths:
+
+| Path | GL_RENDERER | FPS (glmark2 640x480) |
 |------|-------------|:---:|
 | Mesa llvmpipe | `llvmpipe (LLVM 21.1.8, 128 bits)` | 23~27 |
-| **MobileGL → Mali** | **`Espryt (MobileGL Core) (Mali-G720-Immortalis MC12, OpenGL ES 3.2)`** | 21~26 |
+| **MobileGL -> Mali** | **`Espryt (MobileGL Core) (Mali-G720-Immortalis MC12, OpenGL ES 3.2)`** | 21~26 |
 
-两者 FPS 接近，因为瓶颈在 anland 的软件合成而非 GPU 计算。
-MobileGL 的价值在于**功能通路已验证**，可承载 OpenGL 4.6 程序。
+The two are close because the bottleneck is anland's software composition, not
+GPU compute. MobileGL's value is that the **functional path is proven** and can
+carry OpenGL 4.6 programs.
 
 ---
 
 ---
 
-## 3. 组成部分
+## 3. Components
 
 ```
-Android 侧
-├── droidspaces-lkm 模块     8 个 ko：容器能力 + render node + cgroup 仿真（见下表）
-├── anland-daemon 模块       显示 broker（5.x）
-├── com.anland.consumer      显示端 APK（5.x）
-├── anlandproxy              root 连接转发（绕开 KernelSU su 限制，5.x）
-└── libMobileGLServer.so     Mali GPU 渲染服务（可选，GPU 加速用）
+Android side
+├── droidspaces-lkm module   8 .ko files: container caps + render node + cgroup emulation (see table)
+├── anland-daemon module     display broker (5.x)
+├── com.anland.consumer      display APK (5.x)
+├── anlandproxy              root connection forwarder (works around KernelSU su restrictions, 5.x)
+└── libMobileGLServer.so     Mali GPU render service (optional, for GPU acceleration)
 
-容器内（Droidspaces）
-├── Hyprland 0.55.2          Wayland 合成器（anland backend）
-├── /opt/mobilegl/           MobileGL 客户端（glibc aarch64）
-└── /run/display.sock        anland socket（5.x 才有）
+Inside the container (Droidspaces)
+├── Hyprland 0.55.2          Wayland compositor (anland backend)
+├── /opt/mobilegl/           MobileGL client (glibc aarch64)
+└── /run/display.sock        anland socket (5.x only)
 ```
 
-### 3.1 droidspaces-lkm 的 9 个模块
+### 3.1 The 8 droidspaces-lkm modules
 
-| 模块 | 作用 | 补齐的 CONFIG |
+| Module | Purpose | CONFIG it stands in for |
 |---|---|---|
-| `lkm4ctr.ko` | 命名空间核心 | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
-| `devtmpfs_lkm.ko` | 注册 devtmpfs 文件系统 | `DEVTMPFS` |
-| `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` |
+| `lkm4ctr.ko` | namespace core | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
+| `devtmpfs_lkm.ko` | registers a devtmpfs filesystem | `DEVTMPFS` |
+| `macvlan.ko` | per-container LAN IP | `MACVLAN` |
 | `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` |
-| `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） |
-| `droid_lkm_pids.ko` | 仿真 pids 控制器 | `CGROUP_PIDS` |
-| `droid_lkm_cpu.ko` | 时间片 CPU 配额 | `CFS_BANDWIDTH` |
-| `uart_guard.ko` | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） |
+| `vkms.ko` | virtual DRM device, provides the render node | `DRM_VKMS` (with the `DRIVER_RENDER` patch) |
+| `droid_lkm_pids.ko` | emulated pids controller | `CGROUP_PIDS` |
+| `droid_lkm_cpu.ko` | time-slice CPU quota | `CFS_BANDWIDTH` |
+| `uart_guard.ko` | tty attribute read guard (kprobe) | none (guards a vendor `uart_get_info` lock bug) |
 
-后三个是较新版本才有的：`droid_lkm_pids` / `droid_lkm_cpu` 让 `--pids-limit` 和
-`--cpus` 可用；`uart_guard` 防的是厂商内核在 `uart_get_info` / `console_show`
-里对 `port->mutex` 的处理缺陷（实测读 `/sys/class/tty/*/console` 会把设备打挂）。
+The last three are newer: `droid_lkm_pids` / `droid_lkm_cpu` make `--pids-limit`
+and `--cpus` work; `uart_guard` guards a vendor-kernel defect in
+`uart_get_info` / `console_show` around `port->mutex` — measured: reading
+`/sys/class/tty/*/console` takes the device down.
 
 ---
 
 ---
 
-## 4. 前置：LKM 模块
+## 4. Prerequisite: the LKM
 
-刷入对应 KMI 的 `droidspaces-lkm-<kmi>-arm64-<version>.zip`（例如
-`droidspaces-lkm-android14-6.1-arm64-<version>.zip`），重启。
+Flash the package for your KMI — `droidspaces-lkm-<kmi>-arm64-<version>.zip`, e.g.
+`droidspaces-lkm-android14-6.1-arm64-<version>.zip` — then reboot.
 
-**KMI 别自己猜。** 5.10 / 5.15 各有两代共用同一个内核版本号
-（`android12-5.10` 与 `android13-5.10`、`android13-5.15` 与 `android14-5.15`），
-而不少厂商内核把 `androidNN` 字样从 `uname -r` 里去掉了。装之前确认：
+**Do not guess the KMI.** 5.10 and 5.15 each have two generations sharing one
+kernel version string (`android12-5.10` / `android13-5.10`,
+`android13-5.15` / `android14-5.15`), and many vendor kernels strip the
+`androidNN` tag out of `uname -r`. Check first:
 
 ```bash
-getprop ro.board.first_api_level    # 出厂 API level，OTA 不会改它
+getprop ro.board.first_api_level    # factory API level; OTA upgrades do not change it
 ```
 
-| 值 | 代际 |
+| Value | Generation |
 |---|---|
-| 31 / 32 | android12（5.10） |
-| 33 | android13（5.10 / 5.15） |
-| 34 | android14（5.15 / 6.1） |
+| 31 / 32 | android12 (5.10) |
+| 33 | android13 (5.10 / 5.15) |
+| 34 | android14 (5.15 / 6.1) |
 | 35 / 36 / 37 | android15 / 16 / 17 |
 
-模块自己也会读这个属性，并且在一代 insmod 失败时自动换另一代重试。
+The module reads this itself, and automatically retries the sibling generation
+when one generation fails to insmod.
 
-开机日志在 **`/data/adb/droidspaces_lkm.log`**（不是旧版的 `/data/local/tmp`），
-应显示：
+The boot log lives at **`/data/adb/droidspaces_lkm.log`** (not the old
+`/data/local/tmp`) and should show:
 
 ```
 [OK]   lkm4ctr  (lkm4ctr-android14-6.1.ko)
@@ -159,91 +169,100 @@ getprop ro.board.first_api_level    # 出厂 API level，OTA 不会改它
 ```
 
 > [!IMPORTANT]
-> **动手前必读（2026-11 变更）**
+> **Read this before deploying (changed 2026-11)**
 >
-> 本模块里的 `vkms` 已经改成**默认不加载**。原因是 anland **6.x** 的
-> `waylandbridge` 在 Mali 上直接用 `/dev/mali0`，不需要 render node；把它留在
-> 默认加载列表里只会多一个没有 GPU 的虚拟设备。
+> `vkms` in this module no longer loads by default. The reason is that anland
+> **6.x**'s `waylandbridge` drives `/dev/mali0` directly on Mali and needs no
+> render node; keeping `vkms` in the default load list only adds a GPU-less
+> virtual device.
 >
-> 但**本文档讲的是 5.x + Hyprland/KWin**，那条路仍然硬性要求 render node。
-> 所以在 5.x 上部署时，必须先显式开启：
+> **This document covers 5.x with Hyprland/KWin**, which still requires a render
+> node. On 5.x you must enable it explicitly first:
 >
 > ```sh
 > touch /data/adb/modules/droidspaces_lkm/enable_vkms
 > ```
 >
-> 然后重启设备（或重启容器）。不开启的话 `/dev/dri/renderD128` 不存在，
-> 下面 Hyprland 的那个检查会直接把会话打死。
+> Then reboot (or restart the container). Without it `/dev/dri/renderD128` does
+> not exist and Hyprland's check below kills the session immediately.
 
-**`vkms` 是关键。** 厂商内核没开 `CONFIG_DRM_VKMS`，只有 `card0`
-（显示控制器）而没有 render node。Hyprland / KWin 的 Wayland 后端
-硬性要求一个可读写的 DRM render node：
+**`vkms` is the critical one.** Vendor kernels do not enable
+`CONFIG_DRM_VKMS`, so there is only `card0` (the display controller) and no
+render node. Hyprland / KWin Wayland backends hard-require a read-write DRM
+render node:
 
 ```c
-// hyprland-anland 里的检查
+// the check inside hyprland-anland
 [[ -r "$ANLAND_DRM_DEVICE" && -w "$ANLAND_DRM_DEVICE" ]] || die 'render node unavailable'
 ```
 
-`vkms.ko` 加载后：
+After `vkms.ko` loads:
 
 ```
-crw-rw-rw- 1 root graphics 226,  1  card1        ← vkms 显示设备
-crw-rw-rw- 1 root graphics 226, 128  renderD128   ← render node
+crw-rw-rw- 1 root graphics 226,  1  card1        <- vkms display device
+crw-rw-rw- 1 root graphics 226, 128  renderD128   <- render node
 ```
 
-### 4.1 为什么是 vkms 而不是 vgem
+### 4.1 Why vkms and not vgem
 
-Mesa 的 GBM 后端按 DRM driver 名字找 dri 驱动，完整安装的 Mesa 里有
-`vkms_dri.so` 却**没有** `vgem_dri.so`。用 vgem 时 Hyprland 会停在：
+Mesa's GBM backend looks up the dri driver by DRM driver name. A full Mesa
+install ships `vkms_dri.so` but **no** `vgem_dri.so`. With vgem, Hyprland stops
+at:
 
 ```
 DEBUG: openRenderNode got drm device /dev/dri/renderD128
 CRIT : Couldn't open a gbm device            (OpenGL.cpp:351)
 ```
 
-### 4.2 vkms 的两个补丁
+### 4.2 The two vkms patches
 
-**补丁一：`DRIVER_RENDER`。** 上游 vkms 的 `driver_features` 只有
-`MODESET|ATOMIC|GEM`，`drm_dev_register()` 不会为它创建 render minor：
+**Patch one: `DRIVER_RENDER`.** Upstream vkms declares
+`driver_features = MODESET|ATOMIC|GEM`, so `drm_dev_register()` never creates a
+render minor:
 
 ```c
 .driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM |
                    DRIVER_RENDER,
 ```
 
+> An earlier revision of this guide said to edit `extra/vkms/vkms_drv.c`.
 > [!NOTE]
-> 早先这份文档说在 `extra/vkms/vkms_drv.c` 改。**那个目录已经删了** ——
-> `extra/vkms/` 和 `extra/vgem/` 从未被构建脚本引用，是死代码。
-> 现在 `vkms` 直接从**内核树自带**的 `drivers/gpu/drm/vkms` 编译并打补丁。
+> **That directory has been deleted** — `extra/vkms/` and `extra/vgem/` were
+> never referenced by the build script and were dead code. `vkms` is now
+> compiled from the **kernel tree's own** `drivers/gpu/drm/vkms` with the patch
+> applied.
 
-**补丁二：裁掉 CRC / DEBUG_FS 依赖。** 上游 `vkms_composer.c` 会调
-`drm_crtc_add_crc_entry()`，而那个函数在 `drivers/gpu/drm/drm_debugfs_crc.o` 里，
-`drm_debugfs_crc.o` 又由 `Makefile` 的 `drm-$(CONFIG_DEBUG_FS)` 门控 ——
-**GKI 的 `gki_defconfig` 从不设 `DEBUG_FS`**，所以这个符号在 GKI 上根本不存在：
+**Patch two: strip the CRC / DEBUG_FS dependency.** Upstream
+`vkms_composer.c` calls `drm_crtc_add_crc_entry()`, which lives in
+`drivers/gpu/drm/drm_debugfs_crc.o` — and that object is gated by
+`drm-$(CONFIG_DEBUG_FS)` in the DRM Makefile. **GKI's `gki_defconfig` never
+enables `DEBUG_FS`**, so the symbol does not exist at all:
 
 ```
 insmod: failed to load vkms.ko: Unknown symbol drm_crtc_add_crc_entry (err -2)
 ```
 
-现在构建时用 `scripts/patch_vkms_debugfs.py` 把这几处调用裁掉。脚本是**按版本容忍**的：
-目标内核的 vkms 源码里没有这段代码时算成功（5.10 就是），有且模式匹配才替换，
-有但模式不符就跳过这个模块（不硬改）。
+`scripts/patch_vkms_debugfs.py` removes those call sites at build time. The
+script is **tolerant per version**: if the target's vkms source has no such
+code it counts as success (that is the 5.10 case); if it matches, the call is
+rewritten; if it is present but does not match, the module is skipped rather
+than force-patched.
 
 ---
 
 ---
 
-## 5. anland 组件
+## 5. The anland components
 
 ```bash
-# daemon（KernelSU 模块）
-刷 anland-daemon.zip，或手动解压到 /data/adb/modules/anland-daemon/
+# daemon (KernelSU module)
+flash anland-daemon.zip, or unpack manually into /data/adb/modules/anland-daemon/
 
-# 显示端 APK
+# display APK
 adb install anland-v5.apk
 ```
 
-手动启动 daemon（调试时）：
+Starting the daemon manually (for debugging):
 
 ```bash
 su -c 'nohup /data/adb/modules/anland-daemon/display_daemon \
@@ -254,22 +273,22 @@ su -c 'nohup /data/adb/modules/anland-daemon/display_daemon \
 
 ---
 
-## 6. 容器
+## 6. The container
 
-### 6.1 准备 rootfs
+### 6.1 Prepare the rootfs
 
-用 `Goldzxcbug/Droidspaces-rootfs-Desktop-builder` 的
-**Ubuntu-26-hyprland-Wayland** 版：
+Use the **Ubuntu-26-hyprland-Wayland** image from
+`Goldzxcbug/Droidspaces-rootfs-Desktop-builder`:
 
 ```bash
-# 解压到 rootfs 目录
 su -c 'cd /data/local/Droidspaces/rootfs-ubuntu && \
        busybox tar xJf /sdcard/Download/Ubuntu-26-hyprland-*.tar.xz'
 ```
 
-### 6.2 修复 rootfs 的 GPU 配置（关键）
+### 6.2 Fix the rootfs GPU configuration (critical)
 
-这个 rootfs 是给高通 Adreno 预配置的，`/etc/environment` 里有三行致命配置：
+That rootfs is preconfigured for Qualcomm Adreno, and `/etc/environment`
+contains three fatal lines:
 
 ```ini
 MESA_LOADER_DRIVER_OVERRIDE=kgsl
@@ -277,10 +296,10 @@ GALLIUM_DRIVER=kgsl
 FD_FORCE_KGSL=1
 ```
 
-Mali 设备没有 kgsl 节点，Mesa 直接失败。**必须替换**：
+A Mali device has no kgsl node and Mesa fails immediately. **Replace them:**
 
 ```ini
-# 渲染: vkms + swrast 软件光栅化
+# rendering: vkms + swrast software rasterizer
 MESA_LOADER_DRIVER_OVERRIDE=swrast
 LIBGL_ALWAYS_SOFTWARE=1
 
@@ -300,26 +319,26 @@ XDG_SESSION_DESKTOP=Hyprland
 QT_QPA_PLATFORM=wayland
 ```
 
-**`MESA_LOADER_DRIVER_OVERRIDE=swrast` 是必须的。**
-只设 `LIBGL_ALWAYS_SOFTWARE=1` 时 Mesa 会尝试 Zink 并失败：
+**`MESA_LOADER_DRIVER_OVERRIDE=swrast` is mandatory.** With only
+`LIBGL_ALWAYS_SOFTWARE=1`, Mesa tries Zink and fails:
 
 ```
 MESA: error: ZINK: vkEnumeratePhysicalDevices failed
 MESA-EGL: warning: egl: failed to create dri2 screen
 ```
 
-实测对比（Wayland 平台 EGL）：
+Measured comparison (Wayland-platform EGL):
 
-| 配置 | 结果 |
+| Configuration | Result |
 |------|:---:|
-| 默认 | ❌ eglInitialize failed |
-| `GALLIUM_DRIVER=llvmpipe` | ❌ eglInitialize failed |
-| `MESA_LOADER_DRIVER_OVERRIDE=zink` | ❌ eglInitialize failed |
-| **`MESA_LOADER_DRIVER_OVERRIDE=swrast`** | ✅ **EGL 1.5** |
-| `MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` | ✅ EGL 1.5 |
-| `EGL_PLATFORM=gbm` | ✅ EGL 1.5 |
+| default | eglInitialize failed |
+| `GALLIUM_DRIVER=llvmpipe` | eglInitialize failed |
+| `MESA_LOADER_DRIVER_OVERRIDE=zink` | eglInitialize failed |
+| **`MESA_LOADER_DRIVER_OVERRIDE=swrast`** | **EGL 1.5** |
+| `MESA_LOADER_DRIVER_OVERRIDE=kms_swrast` | EGL 1.5 |
+| `EGL_PLATFORM=gbm` | EGL 1.5 |
 
-### 6.3 创建容器
+### 6.3 Create the container
 
 ```bash
 su -c '/data/local/Droidspaces/bin/droidspaces --name=anland \
@@ -328,7 +347,7 @@ su -c '/data/local/Droidspaces/bin/droidspaces --name=anland \
     --init=/usr/lib/systemd/systemd start'
 ```
 
-成功标志：
+Success looks like:
 
 ```
 [Anland] display socket bind-mounted to /run/display.sock
@@ -336,25 +355,26 @@ su -c '/data/local/Droidspaces/bin/droidspaces --name=anland \
 Container 'anland' is running in background.
 ```
 
-**验证 socket 一致性**（必须 inode 相同）：
+**Verify socket identity** (the inodes must match):
 
 ```bash
 S=$(ls /data/local/Droidspaces/Net/anland-*.sock | head -1)
 stat -c '%F inode=%i' "$S"
 stat -c '%F inode=%i' /data/local/Droidspaces/rootfs-ubuntu/run/display.sock
-# 两者必须都是 socket 且 inode 相同
+# both must report "socket" and the same inode
 ```
 
-如果容器内是 `regular empty file`，说明 bind mount 失败——**必须干净重建容器**，
-手动 `mount --bind` 会把 socket 变成普通文件。
+If the container side is a `regular empty file`, the bind mount failed — **rebuild
+the container cleanly**. A manual `mount --bind` turns the socket into a plain
+file.
 
-### 6.4 启动 Hyprland
+### 6.4 Start Hyprland
 
 ```bash
 su -c '/data/local/Droidspaces/bin/droidspaces --name=anland run -- /bin/sh /root/hnx.sh'
 ```
 
-脚本内容（`/root/hnx.sh`）：
+Script contents (`/root/hnx.sh`):
 
 ```sh
 #!/bin/sh
@@ -378,9 +398,9 @@ sleep 12
 pgrep -a Hyprland | head -2
 ```
 
-**注意 `--i-am-really-stupid`**：Hyprland 默认拒绝以 root 运行。
+**Note `--i-am-really-stupid`**: Hyprland refuses to run as root without it.
 
-**必须关掉 Xwayland**（`/root/.config/hypr/hyprland.conf`）：
+**Xwayland must be disabled** (`/root/.config/hypr/hyprland.conf`):
 
 ```ini
 xwayland {
@@ -388,63 +408,67 @@ xwayland {
 }
 ```
 
-否则 Xwayland 报 `(EE) failed to read Wayland events: Broken pipe` 后带崩合成器。
+Otherwise Xwayland reports `(EE) failed to read Wayland events: Broken pipe`
+and takes the compositor down with it.
 
 ---
 
 ---
 
-## 7. 连接 app（关键：anlandproxy）
+## 7. Connect the app (anlandproxy)
 
-### 7.1 为什么需要代理
+### 7.1 Why a proxy is needed
 
-anland daemon 的校验逻辑：
+The anland daemon validates peers like this:
 
 ```c
 // src/android/anland/display_daemon.c
 if (hdr.type == CTRL_MSG_CONSUMER_HELLO)
-    allowed = peer_is_root(fd);        // consumer 必须 uid == 0
+    allowed = peer_is_root(fd);        // the consumer must be uid == 0
 else if (hdr.type == CTRL_MSG_PRODUCER_HELLO)
-    allowed = peer_in_container(fd);   // producer 必须在不同 PID namespace
+    allowed = peer_in_container(fd);   // the producer must be in another PID namespace
 ```
 
-而 **KernelSU 从普通 app 的 mount namespace 完全隐藏了 `su` 二进制**：
+But **KernelSU hides the `su` binary entirely from a normal app's mount
+namespace**:
 
 ```
-app 的 namespace: mnt:[4026537016]
-/system/bin 有 433 个文件，但 su 不在！
+app namespace: mnt:[4026537016]
+/system/bin has 433 files, but su is not among them
 ```
 
-app 的 `use_root=true` 探测因此失败：
+So the app's `use_root=true` probe fails:
 
 ```
 W Anland: root socket probe failed:
           java.io.IOException: Cannot run program "su": error=2, No such file or directory
 ```
 
-### 7.2 代理方案
+### 7.2 The proxy approach
 
-`anlandproxy` 以 root 运行，监听 app 能访问的路径，转发到真 daemon。
-**关键：必须原样转发 SCM_RIGHTS 附带 dmabuf fd。**
+`anlandproxy` runs as root, listens on a path the app can reach, and forwards
+to the real daemon. **It must pass SCM_RIGHTS-accompanying dmabuf fds through
+verbatim.**
 
 ```bash
-# 编译（NDK，静态）
+# build (NDK, static)
 $NDK/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android26-clang \
     -O2 -static -o anlandproxy anlandproxy.c
 
-# 部署
+# deploy
 adb push anlandproxy /data/local/tmp/
 adb shell su -c 'chmod 755 /data/local/tmp/anlandproxy'
 
-# 启动
+# start
 su -c 'S=$(ls /data/local/Droidspaces/Net/anland-*.sock | head -1)
        nohup /data/local/tmp/anlandproxy /data/local/tmp/anland_bridge.sock "$S" \
              > /data/local/tmp/anlandproxy.log 2>&1 &'
 ```
 
-`anlandproxy.c` 源码见 `C:\nomount\wsl\anlandproxy.c`。
+The `anlandproxy.c` source is in this repository's history; the original lived
+at `C:\nomount\wsl\anlandproxy.c` on the test machine.
 
-### 7.3 配置 app
+### 7.3 Configure the app
 
 ```bash
 su -c 'cat > /data/data/com.anland.consumer/shared_prefs/anland_settings.xml <<EOF
@@ -458,22 +482,22 @@ EOF
 chown u0_a437:u0_a437 /data/data/com.anland.consumer/shared_prefs/anland_settings.xml'
 ```
 
-`use_root=false` + 自定义 `socket_path` 指向代理。
+`use_root=false` plus a custom `socket_path` pointing at the proxy.
 
-### 7.4 成功标志
+### 7.4 Success indicators
 
-daemon 日志（`/data/local/Droidspaces/Logs/anland/anland`）：
+Daemon log (`/data/local/Droidspaces/Logs/anland/anland`):
 
 ```
 daemon: listening on /data/local/Droidspaces/Net/anland-<hash>.sock
 daemon: producer connected
 daemon: consumer connected
 daemon: consumer deposited 5 fds
-daemon: fds delivered to producer        ← 握手完成
+daemon: fds delivered to producer        <- handshake complete
 daemon: screen info 1264x2517 fmt=1
 ```
 
-Hyprland 侧：
+On the Hyprland side:
 
 ```
 Monitor ANLAND-1 (ID 0): 1264x2517@60.00000 at 0x0
@@ -484,17 +508,17 @@ Monitor ANLAND-1 (ID 0): 1264x2517@60.00000 at 0x0
 
 ---
 
-## 8. 启动应用
+## 8. Launch applications
 
-**用 shm 渲染的应用，不要用 EGL。**
+**Use shm-rendering apps, not EGL.**
 
-`alacritty` / `kitty` 通过 EGL 创建 surface，会因 `failed to create dri2 screen`
-失败。改用 `foot`（纯 shm）：
+`alacritty` / `kitty` create their surface through EGL and fail with
+`failed to create dri2 screen`. Use `foot` (pure shm):
 
 ```bash
 su -c 'apt-get install -y foot'
 
-# 启动（继承 Hyprland 环境）
+# launch (inherits the Hyprland environment)
 su -c '/data/local/Droidspaces/bin/droidspaces --name=anland run -- /bin/sh -c "
   export XDG_RUNTIME_DIR=/run/user/1000
   export HYPRLAND_INSTANCE_SIGNATURE=$(ls /run/user/1000/hypr/ | head -1)
@@ -502,21 +526,21 @@ su -c '/data/local/Droidspaces/bin/droidspaces --name=anland run -- /bin/sh -c "
 "'
 ```
 
-验证：
+Verify:
 
 ```bash
-hyprctl clients    # 应显示 foot 窗口 mapped:1 visible:1 monitor:0
+hyprctl clients    # should show the foot window as mapped:1 visible:1 monitor:0
 ```
 
 ---
 
 ---
 
-## 9. 可选：MobileGL GPU 加速
+## 9. Optional: MobileGL GPU acceleration
 
-把容器内的 OpenGL 转译到 Android 侧的 Mali GPU。
+Translate the container's OpenGL to the Android-side Mali GPU.
 
-### 9.1 编译 Android 版（Mali 渲染服务）
+### 9.1 Build the Android side (Mali render service)
 
 ```bash
 cd MobileGL
@@ -531,11 +555,11 @@ cmake -S . -B build-android -G Ninja \
   -DMOBILEGL_BUILD_TEST=OFF -DMOBILEGL_BUILD_BENCHMARK=OFF
 cmake --build build-android --target MobileGL MobileGLServer -j 8
 
-# strip（341MB → 18MB）
+# strip (341MB -> 18MB)
 llvm-strip --strip-unneeded libMobileGL.so
 ```
 
-### 9.2 启动 server（TCP 模式）
+### 9.2 Start the server (TCP mode)
 
 ```bash
 su -c 'cd /data/local/tmp && setsid env -u MOBILEGL_TRANSPORT \
@@ -548,16 +572,17 @@ su -c 'cd /data/local/tmp && setsid env -u MOBILEGL_TRANSPORT \
   > /data/local/tmp/mgl_server.log 2>&1 &'
 ```
 
-验证监听：
+Verify it is listening:
 
 ```bash
 netstat -tlnp | grep 40613
-# tcp 0 0.0.0.0:40613 LISTEN <pid>/libMobileGLServer.so
+# tcp 0 0 0.0.0.0:40613 LISTEN <pid>/libMobileGLServer.so
 ```
 
-### 9.3 编译容器内 glibc 客户端
+### 9.3 Build the glibc client inside the container
 
-**在容器内原生编译**（容器本身就是 aarch64 glibc，天然匹配）：
+**Compile natively inside the container** (it is already aarch64 glibc, so the
+match is automatic):
 
 ```bash
 su -c '/data/local/Droidspaces/bin/droidspaces --name=anland run -- /bin/sh -c "
@@ -571,10 +596,10 @@ su -c '/data/local/Droidspaces/bin/droidspaces --name=anland run -- /bin/sh -c "
 "'
 ```
 
-产物：`/opt/mobilegl/build-client/libMobileGL.so`（22 MB）+
-`libEGL.so` / `libGL.so` 软链接。
+Output: `/opt/mobilegl/build-client/libMobileGL.so` (22 MB) plus `libEGL.so` /
+`libGL.so` symlinks.
 
-### 9.4 验证
+### 9.4 Verify
 
 ```bash
 export MOBILEGL_TRANSPORT=spawn
@@ -586,207 +611,225 @@ export LD_LIBRARY_PATH=/opt/mobilegl/build-client
 glmark2-es2-wayland --size=640x480 -b :duration=3
 ```
 
-期望输出：
+Expected output:
 
 ```
 GL_RENDERER: Espryt (MobileGL Core) (Mali-G720-Immortalis MC12, OpenGL ES 3.2)
 GL_VERSION:  4.6.0 MobileGL 26.11-dev, Direct (GLES) Backend
 ```
 
-### 9.5 编译 MobileGL 的坑
+### 9.5 MobileGL build traps
 
-| 问题 | 解法 |
+| Problem | Fix |
 |------|------|
-| 子模块为空 | `git submodule update --init --recursive` |
+| empty submodules | `git submodule update --init --recursive` |
 | `SPIR-V tools not found` | `cd 3rdparty/glslang && python update_glslang_sources.py` |
-| `MG_Gbm not existing directory` | 打包源码时别漏 `MobileGL/MG_Gbm` |
-| `MobileGL/Init.cpp` 缺失 | 别漏 `MobileGL/*.cpp` 根目录文件 |
-| `glvnd/libeglabi.h` 缺失 | 别漏 `3rdparty/glvnd` |
-| `mobilegl_gbm.so` 未生成 | 需 `gbm_backend_abi.h`（不在标准 libgbm-dev 里），可忽略 |
+| `MG_Gbm not existing directory` | do not drop `MobileGL/MG_Gbm` when packaging sources |
+| missing `MobileGL/Init.cpp` | do not drop the root-level `MobileGL/*.cpp` files |
+| missing `glvnd/libeglabi.h` | do not drop `3rdparty/glvnd` |
+| `mobilegl_gbm.so` not generated | needs `gbm_backend_abi.h` (not in stock libgbm-dev); safe to ignore |
 
 ---
 
 ---
 
-## 10. 故障排查
+## 10. Troubleshooting
 
-### 10.1 模块装不上 / 开机卡住
+### 10.1 A module will not load / the device hangs at boot
 
-先看日志和状态目录（新版本才有这套）：
+Look at the log and the state directory (both exist since recent versions):
 
 ```bash
-cat /data/adb/droidspaces_lkm.log            # 持久日志（跨重启保留，256KB 轮转）
-ls -l /data/adb/droidspaces_lkm.d/           # 快照、面包屑、黑名单都在这里
-cat /data/adb/droidspaces_lkm.d/loading      # 上次死在加载哪个模块上
-cat /data/adb/droidspaces_lkm.d/blacklist    # 已自动拉黑的模块
-cat /data/adb/droidspaces_lkm.d/hang-report.txt   # 卡死前最后 15 秒的状态快照
+cat /data/adb/droidspaces_lkm.log            # persistent log, survives reboots (256KB rotation)
+ls -l /data/adb/droidspaces_lkm.d/           # snapshots, breadcrumb, blacklist
+cat /data/adb/droidspaces_lkm.d/loading      # which module was loading when we died
+cat /data/adb/droidspaces_lkm.d/blacklist    # modules automatically blacklisted
+cat /data/adb/droidspaces_lkm.d/hang-report.txt   # state snapshot from the last 15s before a hang
 ```
 
-**面包屑机制**：`service.sh` 在每个 `insmod` 前把模块名写进 `loading` 并
-`sync`，成功后删掉。下次开机发现它还在，就说明上次是在加载**那个具名模块**时
-死的 —— 直接写进 `blacklist` 以后跳过，不再让用户反复重启去试。
+**The breadcrumb mechanism:** `service.sh` writes the module name into
+`loading` and `sync`s before every `insmod`, and deletes it on success. If the
+next boot still finds it, the previous boot died **while loading that named
+module** — it is appended to `blacklist` and skipped from then on, so the user
+does not have to keep rebooting to find out.
 
-**开机保护**：连续 3 次开机没走到 `boot-completed.sh`，模块自动禁用自己并留下
-`disable` 文件。这是防"重启 → 再次卡死 → 无限循环"的最后一道闸。
+**The boot guard:** after three consecutive boots that never reach
+`boot-completed.sh`, the module disables itself and leaves a `disable` file.
+This is the last line of defence against "reboot -> hang again -> infinite
+loop".
 
-如果 `service.sh` 连日志都没写（`droidspaces_lkm.d/` 是空目录），说明卡死发生在
-`post-fs-data` 之后、`late_start` 之前，那时我们的模块**还没加载** —— 问题在
-别的模块或内核本身，不在这个模块。用安全模式只留这个模块再开一次即可确认。
+If `service.sh` did not even write a log (the `droidspaces_lkm.d/` directory is
+empty), the hang happened after `post-fs-data` but before `late_start`, i.e.
+**our modules were never loaded**. The problem is then another module or the
+kernel itself, not this one. Confirming takes one boot in safe mode with only
+this module enabled.
 
-### 10.2 容器一启动就退出
+### 10.2 The container exits immediately
 
 ```bash
-# 看 monitor 日志
+# look at the monitor log
 tail -20 /data/local/Droidspaces/Logs/<name>/log
 ```
 
-如果看到 `Monitor performing cleanup` 紧跟 `Container is running in background`，
-说明 systemd 退出了。检查 `/etc/environment` 的 kgsl 配置。
+If you see `Monitor performing cleanup` followed by
+`Container is running in background`, systemd exited. Check the kgsl lines in
+`/etc/environment`.
 
-### 10.3 socket 在容器内是普通文件
+### 10.3 The socket is a plain file inside the container
 
 ```bash
-stat -c '%F %i' rootfs/run/display.sock     # 期望 socket
+stat -c '%F %i' rootfs/run/display.sock     # expect "socket"
 ```
 
-不是 socket 就**干净重建容器**，手动 bind mount 无效。
+If it is not a socket, **rebuild the container cleanly** — a manual bind mount
+will not help.
 
-### 10.4 Hyprland 崩溃
+### 10.4 Hyprland crashes
 
 ```bash
 grep -aE 'CRIT|ASSERTION|Couldn' /root/hx.log
 ```
 
-常见原因：
-- `Couldn't open a gbm device` → 用 vkms 而非 vgem，并加 `DRIVER_RENDER`
-- `ZINK: vkEnumeratePhysicalDevices failed` → 设 `MESA_LOADER_DRIVER_OVERRIDE=swrast`
-- Lua 配置语法错误 → 删掉 `/root/.config/hypr/hyprland.lua`
+Common causes:
+- `Couldn't open a gbm device` -> use vkms rather than vgem, and add `DRIVER_RENDER`
+- `ZINK: vkEnumeratePhysicalDevices failed` -> set `MESA_LOADER_DRIVER_OVERRIDE=swrast`
+- Lua config syntax errors -> delete `/root/.config/hypr/hyprland.lua`
 
-### 10.5 app 一直跳设置页
+### 10.5 The app keeps opening its settings page
 
 ```bash
 logcat -d -s Anland:*
 ```
 
-`root socket probe failed: Cannot run program "su"` → 用 anlandproxy 方案。
+`root socket probe failed: Cannot run program "su"` -> use the anlandproxy
+approach.
 
-### 10.6 EGL 初始化失败
+### 10.6 EGL initialisation fails
 
 ```
 eglInitialize failed with error 0x3001
 ```
 
-Wayland 平台 EGL 需要 `MESA_LOADER_DRIVER_OVERRIDE=swrast`，
-只设 `LIBGL_ALWAYS_SOFTWARE=1` 不够。
+Wayland-platform EGL needs `MESA_LOADER_DRIVER_OVERRIDE=swrast`; setting only
+`LIBGL_ALWAYS_SOFTWARE=1` is not enough.
 
 ---
 
 ---
 
-## 11. 已知限制
+## 11. Known limitations
 
-| 项 | 状态 | 说明 |
+| Item | Status | Notes |
 |---|---|---|
-| CPU limit (`--cpus`) | ✅ | 由 `droid_lkm_cpu.ko` 仿真（时间片 + SIGSTOP/SIGCONT），不再需要 `CONFIG_CFS_BANDWIDTH` |
-| Process limit (`--pids-limit`) | ✅ | 由 `droid_lkm_pids.ko` 仿真，不再需要 `CONFIG_CGROUP_PIDS` |
-| Sandboxing (`--allow-sandboxing`) | ❌ | 需 `CONFIG_USER_NS` 核心路径 |
-| GPU 加速收益 | ⚠️ | MobileGL 通路可用，但瓶颈在 anland 合成 |
-| 音频 | 未验证 | anland 有音频通道，未测试 |
-| 输入法 | 未验证 | fcitx5 已配置，未测试中文输入 |
-| 容器内 tmpfs ACL/xattr | ⚠️ | 取决于内核配置，部分厂商关闭（见下） |
+| CPU limit (`--cpus`) | supported | emulated by `droid_lkm_cpu.ko` (time slice + SIGSTOP/SIGCONT); no `CONFIG_CFS_BANDWIDTH` needed |
+| Process limit (`--pids-limit`) | supported | emulated by `droid_lkm_pids.ko`; no `CONFIG_CGROUP_PIDS` needed |
+| Sandboxing (`--allow-sandboxing`) | unsupported | needs the `CONFIG_USER_NS` core path |
+| GPU acceleration benefit | partial | the MobileGL path works, but the bottleneck is anland composition |
+| Audio | untested | anland has an audio channel; not tested |
+| Input methods | untested | fcitx5 configured, Chinese input not tested |
+| tmpfs ACL/xattr inside containers | partial | depends on kernel config; some vendors disable it (see below) |
 
 > [!IMPORTANT]
-> **`--pids-limit` / `--cpus` 的附加条件**：两项仿真的 cftype 挂在 cgroup v2
-> 上，容器必须**同时设 `--memory`**（它才会创建独立的 cgroup），否则限额不生效。
+> **Additional condition for `--pids-limit` / `--cpus`:** the emulated cftypes
+> hang off cgroup v2, so the container must **also set `--memory`** (that is what
+> creates a dedicated cgroup). Without it the limits do not take effect.
 >
-> 早期文档把这两项标成 ❌「需内核重新编译」，那是 `droid_lkm_pids` /
-> `droid_lkm_cpu` 出现之前的情况，已经不成立了。
+> Earlier revisions of this guide marked both as "requires a kernel rebuild".
+> That was true before `droid_lkm_pids` / `droid_lkm_cpu` existed and is no
+> longer the case.
 
-### 11.1 容器内 tmpfs 的 setfacl / setcap（issue #6）
+### 11.1 setfacl / setcap on container tmpfs (issue #6)
 
-容器内 systemd 把 /run 挂成 tmpfs，落在这上面的两类调用是否可用，取决于
-内核的 `CONFIG_TMPFS_XATTR` / `CONFIG_TMPFS_POSIX_ACL`：
+Inside the container, systemd mounts /run as tmpfs. Whether the two calls that
+land there work depends on the kernel's `CONFIG_TMPFS_XATTR` /
+`CONFIG_TMPFS_POSIX_ACL`:
 
-- Meizu 21 Pro（6.1.25-android14-11）实测**两者都被厂商关闭**（内核内嵌
-  config 证实）：tmpfs 上任何 setxattr 都返回 `Operation not supported`，
-  表现是 NixOS 容器里 resolvconf.service（setfacl）和
-  suid-sgid-wrappers.service（setcap）失败。这是编译期配置，内核模块无法
-  补齐。
-- 「操作」按钮的 tmpfs ACL/xattr 诊断行会如实标注（读 /proc/config.gz，
-  GKI 内核必有；无 config.gz 的内核标 NA）。
+- Meizu 21 Pro (6.1.25-android14-11) ships with **both disabled by the vendor**
+  (confirmed from the config embedded in its kernel): every setxattr on tmpfs
+  returns `Operation not supported`, which breaks resolvconf.service (setfacl)
+  and suid-sgid-wrappers.service (setcap) in NixOS containers. This is a
+  compile-time configuration; no kernel module can restore it.
+- The Action button's tmpfs ACL/xattr diagnostic row reports it truthfully
+  (reads /proc/config.gz, present on every GKI kernel; NA when unavailable).
 
-规避（容器侧，不碰内核）：
+Workarounds (container side, kernel untouched):
 
-1. resolvconf.service 的 setfacl 失败：禁用该服务，改用静态 resolv.conf
-   （`networking.resolvconf.enable = false;` 并直接提供
-   `environment.etc."resolv.conf"`）
-2. suid-sgid-wrappers.service 的 setcap 失败：`security.wrappers = { };`
-   （特权容器里 newuidmap/newgidmap 本就不需要）
-3. bpf-firewall 的 `Operation not permitted`：cgroup BPF attach 需要宿主
-   特权，容器内天然不可能——仅是警告，`networking.firewall.enable = false;`
-   可消除
-4. 进阶：预挂 /run，让 setfacl/setcap 原样可用——见下节
+1. resolvconf.service fails on setfacl: disable the service and provide a
+   static resolv.conf (`networking.resolvconf.enable = false;` plus an
+   `environment.etc."resolv.conf"` entry).
+2. suid-sgid-wrappers.service fails on setcap: `security.wrappers = { };`
+   (a privileged container does not need newuidmap/newgidmap anyway).
+3. bpf-firewall's `Operation not permitted`: cgroup BPF attach needs host
+   privileges and is impossible inside a container -- it is only a warning;
+   `networking.firewall.enable = false;` silences it.
+4. Advanced: pre-mount /run so setfacl/setcap work as-is -- see below.
 
-#### 进阶：预挂 /run（lxc.mount.entry）
+#### Advanced: pre-mounting /run (lxc.mount.entry)
 
-systemd 启动时若发现 /run 已被挂载（容器运行时挂的），会跳过自己的 tmpfs。
-在容器的 lxc 配置里加一条 mount entry，把 /run 预挂到 data 分区的 f2fs 上
-（`CONFIG_F2FS_FS_POSIX_ACL=y`，ACL/xattr 可用），resolvconf 和 wrappers
-两个服务**原样工作，无需任何 NixOS 规避**：
+If systemd finds /run already mounted (by the container runtime) at startup,
+it skips its own tmpfs. Add one mount entry to the container's lxc config to
+pre-mount /run from the data partition's f2fs (`CONFIG_F2FS_FS_POSIX_ACL=y`,
+ACL/xattr available) and resolvconf plus wrappers **work as-is, with no NixOS
+workarounds**:
 
 ```
-lxc.mount.entry = overlay run overlay lowerdir=<rootfs内>/run,upperdir=<容器目录>/run-upper,workdir=<容器目录>/run-work,create=dir 0 0
+lxc.mount.entry = overlay run overlay lowerdir=<in-rootfs>/run,upperdir=<container dir>/run-upper,workdir=<container dir>/run-work,create=dir 0 0
 ```
 
-最简的 bind 版：
+The simplest bind variant:
 
 ```
 lxc.mount.entry = /data/adb/droidspaces/containers/<name>/run run none bind,create=dir 0 0
 ```
 
-注意：
+Caveats:
 
-1. overlay 版依赖 lkm4ctr 的 vendored overlayfs（模块未加载时 overlay 不可用，bind 版不受影响）
-2. 持久化语义：tmpfs 每次容器启动是空的，overlay/bind 的 upper 会残留旧
-   文件（journald/锁/socket），需配 start hook 清理模拟 tmpfs 语义
-3. 特权容器下 file caps（setcap）直接可用；idmapped/unprivileged 容器内核
-   一律拒绝 file caps（与文件系统无关），那种容器仍需 `security.wrappers = { }`
-4. 手改是否长期生效取决于 Droidspaces 是否重建容器的 lxc 配置：config 创建
-   后不重建则一次生效；会重建则需上游（Droidspaces-OSS）提供该 entry 或开关
+1. the overlay variant depends on lkm4ctr's vendored overlayfs (without the
+   module overlay is unavailable; the bind variant is unaffected)
+2. persistence semantics: tmpfs starts empty on every container start, the
+   overlay/bind upper keeps stale files (journald/locks/sockets) -- pair it
+   with a start hook that clears it to emulate tmpfs
+3. on privileged containers file capabilities (setcap) work directly;
+   idmapped/unprivileged containers are refused file caps by the kernel
+   regardless of filesystem -- those still need `security.wrappers = { }`
+4. whether a hand edit survives depends on whether Droidspaces regenerates the
+   container's lxc config: if the config is written once it sticks; if it is
+   regenerated, the entry (or a switch) has to come from upstream
+   (Droidspaces-OSS)
 
 ---
 
 ---
 
-## 12. 关键设备信息
+## 12. Test device
 
-本文档的实测环境：
+The environment used for everything in this guide:
 
 ```
-设备:       arm64 Android 设备（bootloader 锁定）
-SoC:        MediaTek MT6989（ARM Mali GPU）
+Device:     arm64 Android device (bootloader locked)
+SoC:        MediaTek MT6989 (ARM Mali GPU)
 GPU:        Mali-G720-Immortalis MC12
-内核:       6.1.157-android14-11-o-g2d576b643492
+Kernel:     6.1.157-android14-11-o-g2d576b643492
 KMI:        android14-6.1
-bootloader: 锁定 (verifiedbootstate=green, flash.locked=1)
-Root:       KernelSU（LKM 模式）
+Bootloader: locked (verifiedbootstate=green, flash.locked=1)
+Root:       KernelSU (LKM mode)
 ```
 
-**这份信息只对 6.1 / MTK 这一台负责。** 5.10 / 5.15 / 6.6 / 6.12 的支持是
-按 KMI 分别编译验证的，但没有在真机上跑过本文档的 anland 流程。
+**These numbers are only valid for this 6.1 / MediaTek device.** Support for
+5.10 / 5.15 / 6.6 / 6.12 is built and verified per KMI, but the anland flow in
+this guide has not been exercised on real hardware for those.
 
 ---
 
 ---
 
-## 13. 参考
+## 13. References
 
-- [anland](https://github.com/SuperTurtleDev/anland) — 显示协议（**5.x 和 6.x 都在这个仓库**）
-- [anland-shell](https://github.com/SuperTurtleDev/anland-shell) — 6.x 的容器/应用管理
-- [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) — 容器
-- [Droidspaces 官方 anland 文档](https://www.droidspaces.org/docs/anland.html)
-- [Desktop-builder](https://github.com/Goldzxcbug/Droidspaces-rootfs-Desktop-builder) — rootfs（5.x 桌面矩阵）
-- [Droidspaces-anland6-rootfs](https://github.com/misaka5202/Droidspaces-anland6-rootfs) — 6.x 专用镜像构建器（高通 / MTK 双版本，中文）
-- [MobileGL](https://github.com/MobileGL-Dev/MobileGL) — OpenGL 转译
-- [droidspaces-lkm](https://github.com/misaka5202/droidspaces-lkm) — LKM 模块（本项目）
-
+- [anland](https://github.com/SuperTurtleDev/anland) — display protocol (both 5.x and 6.x live here)
+- [anland-shell](https://github.com/SuperTurtleDev/anland-shell) — 6.x container/app management
+- [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) — container runtime
+- [Droidspaces anland docs](https://www.droidspaces.org/docs/anland.html)
+- [Desktop-builder](https://github.com/Goldzxcbug/Droidspaces-rootfs-Desktop-builder) — rootfs (5.x desktop matrix)
+- [Droidspaces-anland6-rootfs](https://github.com/misaka5202/Droidspaces-anland6-rootfs) — 6.x image builder (Qualcomm + MediaTek, Chinese)
+- [MobileGL](https://github.com/MobileGL-Dev/MobileGL) — OpenGL translation
+- [droidspaces-lkm](https://github.com/misaka5202/droidspaces-lkm) — the LKM (this project)

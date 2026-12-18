@@ -20,7 +20,7 @@ KernelSU 的更新弹窗读两样东西：
   versionCode  <- dist/version-code.txt（build.yml 打包时写入，与包内完全一致）
   version      <- tag
   zipUrl       <- 由 tag 拼出（资产名固定在 build.yml 里）
-  changelog    <- 从 CHANGELOG.md / CHANGELOG.en.md 切出 tag 对应那一段
+  changelog    <- 从 CHANGELOG.zh-CN.md / CHANGELOG.md 切出 tag 对应那一段
 
 用法
 ====
@@ -48,8 +48,8 @@ def extract_entry(changelog: Path, version: str) -> str:
     lines = text.split("\n")
 
     # 标题形状有两种，两份 changelog 各用一种：
-    #   docs/CHANGELOG.md     -> "## v0.1.28"        （带 v）
-    #   docs/CHANGELOG.en.md  -> "## 0.1.28 - 2026-11-20"（不带 v，带日期）
+    #   docs/CHANGELOG.zh-CN.md  -> "## v0.1.28"        （带 v）
+    #   docs/CHANGELOG.md        -> "## 0.1.28 - 2026-11-20"（不带 v，带日期）
     #
     # 原来只按传入的 version 原样匹配，于是 --version v0.1.28 在英文那份上
     # 永远匹配不到 —— update.json 指向的 CHANGELOG-latest.md 会静默丢掉
@@ -117,11 +117,11 @@ def main() -> int:
         sys.exit(f"  versionCode 必须为正数，实际 {version_code}")
 
     # ---- changelog：中英合并 ----
-    zh = extract_entry(root / "docs" / "CHANGELOG.md", version)
-    en = extract_entry(root / "docs" / "CHANGELOG.en.md", version)
+    zh = extract_entry(root / "docs" / "CHANGELOG.zh-CN.md", version)
+    en = extract_entry(root / "docs" / "CHANGELOG.md", version)
 
     if not zh and not en:
-        sys.exit(f"  CHANGELOG.md 和 CHANGELOG.en.md 里都找不到 {version} 的条目。"
+        sys.exit(f"  CHANGELOG.zh-CN.md 和 CHANGELOG.md 里都找不到 {version} 的条目。"
                  f"发版前先补 changelog。")
 
     parts = []

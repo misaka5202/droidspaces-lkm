@@ -5,13 +5,13 @@
 #
 #     ## <X.Y.Z> - <YYYY-MM-DD>
 #
-#     <docs/CHANGELOG.en.md 中该版本的条目原文（### 分节）>
+#     <docs/CHANGELOG.md 中该版本的条目原文（### 分节）>
 #
 #     ---
 #
-#     Full history: [docs/CHANGELOG.en.md](<permalink>)
+#     Full history: [docs/CHANGELOG.md](<permalink>)
 #
-# 条目来自 docs/CHANGELOG.en.md 的 "## <X.Y.Z> - <date>" 节，原样输出——
+# 条目来自 docs/CHANGELOG.md 的 "## <X.Y.Z> - <date>" 节，原样输出——
 # 正文即 CHANGELOG，不再维护第二套说法。
 #
 # 用法: release_notes.sh <dist 目录> [仓库 root]
@@ -44,7 +44,7 @@ for z in "$DIST"/"$PKG_PREFIX"-arm64-*.zip; do
 done
 [ -n "$VER" ] || { echo "::error::dist 里没有 $PKG_PREFIX-arm64-v*.zip，取不到版本号" >&2; exit 1; }
 
-EN="$ROOT/docs/CHANGELOG.en.md"
+EN="$ROOT/docs/CHANGELOG.md"
 [ -f "$EN" ] || { echo "::error::缺少 $EN" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
@@ -68,4 +68,4 @@ echo "$ENTRY"
 echo
 echo '---'
 echo
-echo "Full history: [docs/CHANGELOG.en.md](https://github.com/$REPO_SLUG/blob/master/docs/CHANGELOG.en.md)"
+echo "Full history: [docs/CHANGELOG.md](https://github.com/$REPO_SLUG/blob/master/docs/CHANGELOG.md)"

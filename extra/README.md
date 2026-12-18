@@ -1,6 +1,6 @@
 # `extra/` — loadable modules
 
-[中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md)
 
 Out-of-tree modules built by `scripts/build_modules.sh` for each supported KMI.
 None requires a kernel rebuild or a boot image flash.

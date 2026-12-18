@@ -1,13 +1,13 @@
 # Droidspaces LKM
 
+[English](README.md) | **简体中文**
+
 > **树外内核模块，补回厂商 GKI 内核编译掉的容器设施**——PID/IPC namespace、
 > devtmpfs、macvlan、IPv6 NAT，以及配置路径被删时仿真 pids/cpu cgroup 控制器。
 > 按 KMI 从对应厂商源码树构建，开机按 `uname -r` + `ro.board.first_api_level`
 > 选版：一份模块覆盖 **7 个 KMI**，无需重编内核。
 
 > [![Build](https://github.com/misaka5202/droidspaces-lkm/actions/workflows/build.yml/badge.svg)](https://github.com/misaka5202/droidspaces-lkm/actions/workflows/build.yml)
-
-> [**English**](README.md) | **简体中文**
 
 ---
 
@@ -16,8 +16,8 @@
 | 文档 | 内容 |
 |------|------|
 | [Releases](../../releases/latest) | 预览版下载：合并包 + 分 KMI 包 + 源码快照 |
-| [KMI 覆盖矩阵](docs/KMI-COVERAGE.md) | 每个 KMI 的构建矩阵与构建陷阱 |
-| [桌面与 Anland 部署指南](docs/ANLAND-DEPLOY.md) | Wayland 桌面部署、失败对照表、容器 tmpfs 限制 |
+| [KMI 覆盖矩阵](docs/KMI-COVERAGE.zh-CN.md) | 每个 KMI 的构建矩阵与构建陷阱 |
+| [桌面与 Anland 部署指南](docs/ANLAND-DEPLOY.zh-CN.md) | Wayland 桌面部署、失败对照表、容器 tmpfs 限制 |
 | [Mali 命名空间修复](extra/mali_nsfix/README.zh-CN.md) | 机制、实测数据、干跑诊断 |
 | [cgroup 限制](extra/cgrouplimits/README.md) | pids/cpu 仿真的保证与限制 |
 | [Changelog](docs/CHANGELOG.md) | 每个版本修了什么（中文维护，每条开头一行摘要） |
@@ -71,7 +71,7 @@ tty 保护。想少加载几个模块，用 WebUI 的**模块**页逐模块开�
 > 是 API 34 才引入的符号，Android 13 上 daemon 加载失败）。
 > 详见 <https://github.com/misaka5202/Droidspaces-anland6-rootfs#support-matrix>。
 
-`vkms` / `mali_nsfix` 的加载组合由 `module/route` 决定（见[第 5 节](#5-显示路由eroute)）。
+`vkms` / `mali_nsfix` 的加载组合由 `module/route` 决定（见[第 5 节](#5-显示路线route)）。
 在 `auto` 下，`vkms` 默认不加载：它提供 `/dev/dri/renderD128`，背后没有 GPU——Mesa
 只能回退到 llvmpipe（CPU 软件渲染）。它服务的是**自带标准 Wayland 合成器的桌面
 镜像**（Anland 5.x 路线：KDE Plasma / KDE Plasma Mobile / GNOME / Hyprland /
@@ -252,7 +252,7 @@ sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # 一屏式状态
 > **仅 arm64。** 非 GKI 内核、非 ARM64 设备不受支持。
 
 每个模块都为每个 KMI 从 DDK 镜像里**该 KMI 自己的内核源码树**构建；
-完整矩阵与各 KMI 的构建陷阱见 [KMI-COVERAGE.md](docs/KMI-COVERAGE.md)。
+完整矩阵与各 KMI 的构建陷阱见 [KMI-COVERAGE.zh-CN.md](docs/KMI-COVERAGE.zh-CN.md)。
 
 > [!WARNING]
 > 同一 KMI 标签的厂商内核 ABI 仍可能有差异。装之前先确认 `uname -r` 里的
@@ -616,7 +616,7 @@ update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
   node。**Anland 6.x（waylandbridge）是例外**：它经 libhybris 直接驱动
   `/dev/mali0`，只需 `mali_nsfix`，不需要 `vkms`。
 
-anland 桌面部署记录：[ANLAND-DEPLOY.md](docs/ANLAND-DEPLOY.md)。
+anland 桌面部署记录：[ANLAND-DEPLOY.zh-CN.md](docs/ANLAND-DEPLOY.zh-CN.md)。
 
 ---
 
