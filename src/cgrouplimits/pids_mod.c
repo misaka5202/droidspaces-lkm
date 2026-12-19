@@ -108,7 +108,10 @@ static struct pids_priv *pids_find(struct cgroup *cgrp)
 static int pids_check(struct cgroup *cgrp)
 {
 	struct cgroup *c;
+	int ret = 0;
 
+	/* pids_find() 的契约：读方必须在 RCU 读区内（条目按 RCU 释放） */
+	rcu_read_lock();
 	for (c = cgrp; c; c = pids_next_ancestor(c)) {
 		struct pids_priv *p = pids_find(c);
 		s64 limit;
@@ -118,10 +121,13 @@ static int pids_check(struct cgroup *cgrp)
 		limit = atomic64_read(&p->limit);
 		if (limit <= 0 || limit == S64_MAX)
 			continue;
-		if (atomic64_read(&p->counter) + 1 > limit)
-			return -EAGAIN;
+		if (atomic64_read(&p->counter) + 1 > limit) {
+			ret = -EAGAIN;
+			break;
+		}
 	}
-	return 0;
+	rcu_read_unlock();
+	return ret;
 }
 
 /* 层级记账：+1 或 -1，沿祖先链累加 */
@@ -129,6 +135,7 @@ static void pids_charge(struct cgroup *cgrp, int add)
 {
 	struct cgroup *c;
 
+	rcu_read_lock();
 	for (c = cgrp; c; c = pids_next_ancestor(c)) {
 		struct pids_priv *p = pids_find(c);
 		long v;
@@ -141,6 +148,7 @@ static void pids_charge(struct cgroup *cgrp, int add)
 		if (v < 0)
 			atomic64_set(&p->counter, 0);
 	}
+	rcu_read_unlock();
 }
 
 /* ------------------------------------------------------------ 布局校验 ---
