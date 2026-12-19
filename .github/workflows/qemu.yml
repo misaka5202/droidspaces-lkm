@@ -132,7 +132,7 @@ jobs:
           KDIR="/opt/ddk/kdir/$KMI"
           rm -rf /tmp/probe && mkdir -p /tmp/probe
           cp -r "$GITHUB_WORKSPACE/src/hk" /tmp/probe/hk
-          cp "$GITHUB_WORKSPACE"/extra/kprobe_probe/* /tmp/probe/
+          cp "$GITHUB_WORKSPACE"/src/kprobe_probe/* /tmp/probe/
           # 目标列表在编译期写进模块：文件名和模块参数都有长度上限，
           # 这条列表远长于两者。
           # The target list is compiled in: both a file name component and the
@@ -183,7 +183,7 @@ jobs:
           # src/abi 是 BTF 解析器的唯一来源，构建时暂存为 ./abi。
           # src/abi is the only source of the BTF reader; stage it as ./abi.
           cp -r "$GITHUB_WORKSPACE/src/abi" /tmp/abi/abi
-          cp "$GITHUB_WORKSPACE"/extra/abi_probe/* /tmp/abi/
+          cp "$GITHUB_WORKSPACE"/src/abi_probe/* /tmp/abi/
           # 不截断：编译错误必须整条可见。
           # No tail: every compile error must stay visible.
           make -C "$KDIR" M=/tmp/abi modules -j"$(nproc)" 2>&1

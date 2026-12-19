@@ -244,7 +244,7 @@ render node；那属于 libhybris 路径，与本模块无关。
 
 ## 构建
 
-与 `extra/` 下其他模块一样，在 DDK 内核树中树外构建：
+与 `src/` 下其他模块一样，在 DDK 内核树中树外构建：
 
 ```sh
 make -C "$KDIR" M="$PWD" modules

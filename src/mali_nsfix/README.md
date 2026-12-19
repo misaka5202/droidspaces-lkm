@@ -277,7 +277,7 @@ libhybris path, and it is independent of this module.
 
 ## Build
 
-Built in-tree against a DDK kernel tree like the other modules in `extra/`:
+Built in-tree against a DDK kernel tree like the other modules in `src/`:
 
 ```sh
 make -C "$KDIR" M="$PWD" modules

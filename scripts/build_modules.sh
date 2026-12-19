@@ -275,7 +275,7 @@ fi
 # ---------------------------------------------------------------------------
 for m in devtmpfs net_ip6nat; do
     case "$m" in
-        devtmpfs)   SRC="$WS/extra/devtmpfs" ;;
+        devtmpfs)   SRC="$WS/src/devtmpfs" ;;
         net_ip6nat) SRC="$WS/src/net_ip6nat" ;;
     esac
     [ -f "$SRC/Makefile" ] || continue
@@ -348,7 +348,7 @@ done
 # 就能把宿主内核打 panic（实测 ttyS3 = 蓝牙串口）。
 # ---------------------------------------------------------------------------
 log "=== uart_guard @ $KMI ==="
-UG="$WS/extra/uart_guard"
+UG="$WS/src/uart_guard"
 if [ -d "$UG" ]; then
     find "$UG" -name '*.o' -delete 2>/dev/null || true
     find "$UG" -name '.*.cmd' -delete 2>/dev/null || true
@@ -394,7 +394,7 @@ else
     log "  ftrace config: 无 $KDIR/.config"
 fi
 
-MN="$WS/extra/mali_nsfix"
+MN="$WS/src/mali_nsfix"
 if [ -d "$MN" ]; then
     find "$MN" -name '*.o' -delete 2>/dev/null || true
     find "$MN" -name '.*.cmd' -delete 2>/dev/null || true

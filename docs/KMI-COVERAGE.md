@@ -37,8 +37,8 @@ Every KMI is compiled against **its own kernel tree** (the DDK image's
 | `devtmpfs_lkm` | implemented here |
 | `ip6table_nat` | implemented here (three signature branches: 5.10 / 5.15 / 6.1+) |
 | `droid_lkm_pids` / `droid_lkm_cpu` | `src/cgrouplimits/` (shares the layout probe in `common.c`) |
-| `uart_guard` | `extra/uart_guard/` (kprobes, no version-dependent code) |
-| `mali_nsfix` | `extra/mali_nsfix/` (kprobe, no version-dependent code; auto-loads on Mali only; self-checks the `struct module` layout before arming) |
+| `uart_guard` | `src/uart_guard/` (kprobes, no version-dependent code) |
+| `mali_nsfix` | `src/mali_nsfix/` (kprobe, no version-dependent code; auto-loads on Mali only; self-checks the `struct module` layout before arming) |
 | `vkms` | kernel-tree source + patch; **not loaded by default**, needs `enable_vkms` |
 
 ## The vkms `DRIVER_RENDER` patch

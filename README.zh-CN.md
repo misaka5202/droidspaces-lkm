@@ -18,7 +18,7 @@
 | [Releases](../../releases/latest) | 预览版下载：合并包 + 可选 vkms 附加包 + 源码快照 |
 | [KMI 覆盖矩阵](docs/KMI-COVERAGE.zh-CN.md) | 每个 KMI 的构建矩阵与构建陷阱 |
 | [桌面与 Anland 部署指南](docs/ANLAND-DEPLOY.zh-CN.md) | Wayland 桌面部署、失败对照表、容器 tmpfs 限制 |
-| [Mali 命名空间修复](extra/mali_nsfix/README.zh-CN.md) | 机制、实测数据、干跑诊断 |
+| [Mali 命名空间修复](src/mali_nsfix/README.zh-CN.md) | 机制、实测数据、干跑诊断 |
 | [cgroup 限制](src/cgrouplimits/README.md) | pids/cpu 仿真的保证与限制 |
 | [Changelog](docs/CHANGELOG.md) | 每个版本修了什么（中文维护，每条开头一行摘要） |
 | [新建 issue](https://github.com/misaka5202/droidspaces-lkm/issues/new/choose) | 表单会直接要够区分"构建问题"和"环境不匹配"的数据 |
@@ -47,7 +47,7 @@
 | `droid_lkm_pids.ko` | 仿真 pids 控制器 | `CGROUP_PIDS` | ✅ |
 | `droid_lkm_cpu.ko` | 时间片 CPU 配额 | `CFS_BANDWIDTH` | ✅ |
 | `uart_guard.ko` | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） | ✅ |
-| `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](extra/mali_nsfix/README.zh-CN.md)） | 🔵 |
+| `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](src/mali_nsfix/README.zh-CN.md)） | 🔵 |
 
 自动加载标记：✅ 开机加载 · 🔵 仅 Mali 平台开机加载 · ⭕ 默认不加载，
 需在模块目录创建 `enable_vkms` 才装。
@@ -100,7 +100,7 @@ touch /data/adb/modules/droidspaces_lkm/enable_vkms
 `0x3001`，`dmesg` 里是 `mali 13000000.mali: Failed to get pid pointer for
 <comm>/<pid>`。驱动调用 `find_get_pid(current->tgid)`，而 `tgid` 永远是初始命名
 空间的值、`find_get_pid()` 却经由调用者的活动命名空间解析，容器进程两者不一致，
-查找失败。机制与实测数据见 [`extra/mali_nsfix/README.zh-CN.md`](extra/mali_nsfix/README.zh-CN.md)。
+查找失败。机制与实测数据见 [`src/mali_nsfix/README.zh-CN.md`](src/mali_nsfix/README.zh-CN.md)。
 
 它正是 Mali 版 RootFS 能用的前提：那个镜像通过 libhybris 使用厂商
 `libGLES_mali.so`，而它需要在容器内创建 GPU context。实测开销
@@ -111,7 +111,7 @@ touch /data/adb/modules/droidspaces_lkm/enable_vkms
 `nshf_activate=0`），读 `nshf_active` / `nshf_probe_ok` / `nshf_layout_valid` /
 `nshf_driver`；KernelSU「操作」按钮（`action.sh doctor`）会打印同一份状态，
 并给一行机器可读的 `nshf_status`。先例与完整失败链见
-[模块说明](extra/mali_nsfix/README.zh-CN.md)。
+[模块说明](src/mali_nsfix/README.zh-CN.md)。
 
 Mali 容器还需要什么（Android 侧合成器配置、`dma-buf` 处理），见 RootFS 仓库的
 [桌面与 Anland 指南](https://github.com/misaka5202/Droidspaces-anland6-rootfs/blob/main/docs/zh/桌面与Anland.md)。
@@ -686,7 +686,7 @@ module/
 | `droid_lkm_cpu` | 原创 | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) —— 内核 hook 库，做了适配 | GPL-2.0 |
 | `uart_guard` | 原创 | GPL-2.0 |
-| `mali_nsfix` | 原创（kprobe ARM Mali DDK，见 `extra/mali_nsfix/ORIGIN`） | GPL-2.0 |
+| `mali_nsfix` | 原创（kprobe ARM Mali DDK，见 `src/mali_nsfix/ORIGIN`） | GPL-2.0 |
 
 > [!IMPORTANT]
 > **GPL-2.0 要求分发二进制时提供对应源码。** 每个 Release 附带的

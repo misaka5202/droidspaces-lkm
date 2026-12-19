@@ -34,12 +34,12 @@ done
 
 # 2) mali_nsfix 的参数文档齐全（含干跑相关的新参数）
 for p in activate active probe_ok layout_valid driver seen hits prefix resolve_left; do
-    grep -q "nshf_$p" extra/mali_nsfix/README.md          || die "README.md 未记录 nshf_$p"
-    grep -q "nshf_$p" extra/mali_nsfix/README.zh-CN.md    || die "README.zh-CN.md 未记录 nshf_$p"
+    grep -q "nshf_$p" src/mali_nsfix/README.md          || die "README.md 未记录 nshf_$p"
+    grep -q "nshf_$p" src/mali_nsfix/README.zh-CN.md    || die "README.zh-CN.md 未记录 nshf_$p"
 done
 
 # 3) 来源与先例文件
-[ -f extra/mali_nsfix/ORIGIN ] || die "缺少 extra/mali_nsfix/ORIGIN"
+[ -f src/mali_nsfix/ORIGIN ] || die "缺少 src/mali_nsfix/ORIGIN"
 
 # 4) 验证证据生成器可运行且输出合法 JSON（空产物集也要能产出）
 tmp=$(mktemp -d 2>/dev/null) || die "mktemp 不可用"

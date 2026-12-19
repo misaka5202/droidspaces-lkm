@@ -20,7 +20,7 @@
 | [Releases](../../releases/latest) | pre-release downloads: combined package + optional vkms add-on + source snapshot |
 | [KMI coverage](docs/KMI-COVERAGE.md) | the exact per-KMI build matrix and the per-KMI build traps |
 | [Desktop & Anland guide](docs/ANLAND-DEPLOY.md) | Wayland desktop deployment, failure table, container tmpfs limits |
-| [Mali namespace fix](extra/mali_nsfix/README.md) | mechanism, measurements, dry-run diagnostics |
+| [Mali namespace fix](src/mali_nsfix/README.md) | mechanism, measurements, dry-run diagnostics |
 | [cgroup limits](src/cgrouplimits/README.md) | pids/cpu emulation: guarantees and limitations |
 | [Changelog](docs/CHANGELOG.md) | what each release fixed (Chinese-first; every entry opens with a one-line summary) |
 | [Report an issue](https://github.com/misaka5202/droidspaces-lkm/issues/new/choose) | the form asks for exactly the data needed to tell a build problem from an environment mismatch |
@@ -51,7 +51,7 @@
 | `droid_lkm_pids.ko` | Emulated pids controller | `CGROUP_PIDS` | ✅ |
 | `droid_lkm_cpu.ko` | Time-slice CPU quota | `CFS_BANDWIDTH` | ✅ |
 | `uart_guard.ko` | tty attribute read protection (kprobe) | none (guards a vendor `uart_get_info` lock bug) | ✅ |
-| `mali_nsfix.ko` | Redirects `mali_kbase`'s pid lookup so GPU contexts can be created in a PID namespace | none (fixes a driver assumption; see [its README](extra/mali_nsfix/README.md)) | 🔵 |
+| `mali_nsfix.ko` | Redirects `mali_kbase`'s pid lookup so GPU contexts can be created in a PID namespace | none (fixes a driver assumption; see [its README](src/mali_nsfix/README.md)) | 🔵 |
 
 Autoload marks: ✅ loads at boot · 🔵 loads at boot on Mali platforms only ·
 ⭕ not loaded by default — create `enable_vkms` in the module directory to load
@@ -116,7 +116,7 @@ GPU context gets `eglInitialize()` returning `0x3001`, and `dmesg` shows
 calls `find_get_pid(current->tgid)`, where `tgid` is an initial-namespace value
 while `find_get_pid()` resolves through the caller's active namespace; for a
 container process the two disagree and the lookup fails. See
-[`extra/mali_nsfix/README.md`](extra/mali_nsfix/README.md) for the mechanism and
+[`src/mali_nsfix/README.md`](src/mali_nsfix/README.md) for the mechanism and
 measurements.
 
 It is what makes the Mali RootFS image usable at all: that image renders through
@@ -130,7 +130,7 @@ For an unverified device, load it unarmed first (`mali_nsfix_dryrun`, i.e.
 `nshf_layout_valid` / `nshf_driver`; the KernelSU Action button
 (`action.sh doctor`) prints the same state plus a machine-readable
 `nshf_status` line. Prior art and the full failure chain are listed in the
-[module README](extra/mali_nsfix/README.md).
+[module README](src/mali_nsfix/README.md).
 
 What else a Mali container needs — the Android-side compositor settings and the
 `dma-buf` handling — is in the RootFS repository's
@@ -782,7 +782,7 @@ adapted:
 | `droid_lkm_cpu` | original | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) — kernel hook library, adapted | GPL-2.0 |
 | `uart_guard` | original | GPL-2.0 |
-| `mali_nsfix` | original (kprobes the ARM Mali DDK; see `extra/mali_nsfix/ORIGIN`) | GPL-2.0 |
+| `mali_nsfix` | original (kprobes the ARM Mali DDK; see `src/mali_nsfix/ORIGIN`) | GPL-2.0 |
 
 > [!IMPORTANT]
 > **GPL-2.0 requires source for binaries.** Every release carries
