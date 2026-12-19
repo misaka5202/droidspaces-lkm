@@ -29,7 +29,7 @@ typedef long s64;
 #define SEEK_SET 0
 #define SEEK_END 2
 #define MAX_MODULES 32
-#define NAME_MAX 64
+#define NAME_MAX 160
 #define MODBUF_SIZE (4UL * 1024 * 1024)
 
 static unsigned char modbuf[MODBUF_SIZE];
@@ -184,21 +184,20 @@ static void join(char *dst, const char *a, const char *b)
 static long load_one(const char *name)
 {
 	char path[NAME_MAX + 8];
-	char file[NAME_MAX];
 	const char *params = "";
 	long fd, size, got = 0, rc;
 	int i = 0;
 
-	/* "name.ko:param=value,param2" - the tail is handed to init_module */
-	while (name[i] && name[i] != ':' && i < NAME_MAX - 1) {
-		file[i] = name[i];
+	/*
+	 * "name.ko:param=value,param2" - the whole string is the file name,
+	 * the tail after the colon is handed to init_module.
+	 */
+	while (name[i] && name[i] != ':' && i < NAME_MAX - 1)
 		i++;
-	}
-	file[i] = 0;
 	if (name[i] == ':')
 		params = name + i + 1;
 
-	join(path, "/mods/", file);
+	join(path, "/mods/", name);
 	fd = sc5(SYS_OPENAT, AT_FDCWD, (long)path, O_RDONLY, 0, 0);
 	if (fd < 0)
 		return fd;
