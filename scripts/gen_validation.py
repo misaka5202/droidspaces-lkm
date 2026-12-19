@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 SCHEMA = 1
-SOURCE_DIRS = ("extra", "module", "scripts", "patches")
+SOURCE_DIRS = ("src", "module", "scripts", "patches")
 KO_RE = re.compile(r"^(?P<mod>.+)-(?P<kmi>android\d+-[\w.\-]+)\.ko$")
 
 
@@ -50,7 +50,7 @@ def vermagic_of(path):
 def source_fingerprints(root):
     """关键源码目录的整体哈希 + 文件数。
 
-    只取仓库内实际参与构建的部分（extra/module/scripts/patches）。
+    只取仓库内实际参与构建的部分（src/module/scripts/patches）。
     逐文件路径 + 内容哈希再汇总，任何一处改动都会体现在 fingerprint 上。
     """
     out = {}
