@@ -50,11 +50,23 @@ static DEFINE_MUTEX(g_blacklist_lock);
 static __nocfi int call_register_kprobe(struct kprobe *p)
 {
 	register_kprobe_fn fn;
+	int ret;
 
 	fn = (register_kprobe_fn)hk_resolve("register_kprobe");
+	if (fn)
+		return fn(p);
+	/*
+	 * resolving this symbol re-enters hk_kprobe_lookup, which is busy and
+	 * refuses, so without a consumer resolver it is never found that way.
+	 * register_kprobe is exported GPL: ask the export table instead and
+	 * hold the module reference only for the call
+	 */
+	fn = (register_kprobe_fn)symbol_get("register_kprobe");
 	if (!fn)
 		return -ENODATA;
-	return fn(p);
+	ret = fn(p);
+	symbol_put("register_kprobe");
+	return ret;
 }
 
 static __nocfi int call_unregister_kprobe(struct kprobe *p)
@@ -62,9 +74,15 @@ static __nocfi int call_unregister_kprobe(struct kprobe *p)
 	unregister_kprobe_fn fn;
 
 	fn = (unregister_kprobe_fn)hk_resolve("unregister_kprobe");
+	if (fn) {
+		fn(p);
+		return 0;
+	}
+	fn = (unregister_kprobe_fn)symbol_get("unregister_kprobe");
 	if (!fn)
 		return -ENODATA;
 	fn(p);
+	symbol_put("unregister_kprobe");
 	return 0;
 }
 
