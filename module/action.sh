@@ -88,7 +88,7 @@ echo
 # Issue 模板可直接 grep。default = ko_switch 没这一条，走旧开关/route/默认。
 echo "=== ${M_SEC_KOSWITCH} ==="
 [ -r "$MODDIR/ko_switch" ] || echo "  (${M_KO_FILE_ABSENT})"
-for _kn in lkm4ctr droidspaces_core mali_nsfix vkms; do
+for _kn in droidspaces_core mali_nsfix vkms; do
     _kv=""
     if [ -r "$MODDIR/ko_switch" ]; then
         _kv=$(grep -E "^${_kn}=" "$MODDIR/ko_switch" 2>/dev/null | tail -1 | cut -d= -f2)
@@ -101,7 +101,7 @@ done
 # 组件名与 src/core/core_main.c 的组件表一致；文件缺失 = 全部启用。
 echo "=== ${M_SEC_COMPONENTS} ==="
 _bl=$(cat /sys/module/droidspaces_core/parameters/component_blacklist 2>/dev/null)
-for _cn in pids cpu uart_guard devtmpfs ip6nat macvlan; do
+for _cn in lkm4ctr pids cpu uart_guard devtmpfs ip6nat macvlan; do
     case ",${_bl}," in
         *",${_cn},"*) _cst=yes ;;
         *)             _cst=no ;;

@@ -25,7 +25,11 @@ void lkm4ctr_hotreload_exit(void);
  * or the equivalent global alias.
  * See lkm4ctr_diagfs.c for the full control surface.
  */
+#ifdef DROID_COMPONENT_BUILD
+int droid_lkm4ctr_component_init(void)
+#else
 static int __init lkm4ctr_init(void)
+#endif
 {
 	int ret;
 
@@ -91,7 +95,11 @@ static int __init lkm4ctr_init(void)
  * callback from being reached through their real module references; the
  * teardown return is diagnostic only because module_exit cannot veto rmmod.
  */
+#ifdef DROID_COMPONENT_BUILD
+void droid_lkm4ctr_component_exit(void)
+#else
 static void __exit lkm4ctr_exit(void)
+#endif
 {
 	int ret;
 
@@ -107,6 +115,7 @@ static void __exit lkm4ctr_exit(void)
 	LKM4CTR_INFO(LKM4CTR_TAG, "unloaded unified module");
 }
 
+#ifndef DROID_COMPONENT_BUILD
 module_init(lkm4ctr_init);
 module_exit(lkm4ctr_exit);
 
@@ -131,4 +140,5 @@ MODULE_AUTHOR("cyanmint <cyanmint@cyanmint.net>");
 MODULE_AUTHOR("GitHub Copilot <https://github.com/copilot>");
 MODULE_DESCRIPTION("Unified lkm4ctr module: shared hook engine plus vendored namespace/IPC/mqueue/overlayfs compatibility. For providinig missing features to runnung containers on Android kernels");
 MODULE_VERSION(LKM4CTR_VERSION);
+#endif /* !DROID_COMPONENT_BUILD */
 

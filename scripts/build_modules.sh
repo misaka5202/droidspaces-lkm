@@ -149,17 +149,7 @@ gen_makefile() {
 }
 
 # ---------------------------------------------------------------------------
-# 1) lkm4ctr —— 源码已移植进本仓库 src/lkm4ctr (上游 + 本地补丁), 直接构建
-# ---------------------------------------------------------------------------
-log "=== lkm4ctr @ $KMI ==="
-if make -C "$KDIR" M=$WS/src/lkm4ctr/vendor LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-    cp $WS/src/lkm4ctr/vendor/lkm4ctr.ko "$OUT/lkm4ctr-$KMI.ko" && log "  [OK]"
-else
-    warn "lkm4ctr @ $KMI"
-fi
-
-# ---------------------------------------------------------------------------
-# 2) lkm4ctr_lite —— 不带 vendored overlayfs 的精简版
+# 1) lkm4ctr_lite —— 不带 vendored overlayfs 的精简版
 #
 # 厂商裁掉一批 VFS EXPORT_SYMBOL 时，完整版会因为 overlayfs 那 19 个专属符号
 # 妆不上，连命名空间一起废掉。精简版把 overlayfs 全部排除，至少保住
@@ -169,13 +159,14 @@ fi
 # 必须是独立的 KBUILD_MODNAME（lkm4ctr_lite），不能只改文件名 —— 模块名来自
 # KBUILD_MODNAME，同名会让第二次 insmod 报 EEXIST，两个都装不上。
 #
-# 编之前先 clean：两个变体共用同一批 .o，不清理会拿到上一次的产物。
+# 现在完整版已并进 droidspaces_core，这里只编 lite 作为回退；编之前先 clean。
 # ---------------------------------------------------------------------------
 log "=== lkm4ctr_lite @ $KMI ==="
-make -C "$KDIR" M=$WS/src/lkm4ctr/vendor clean >/dev/null 2>&1 || true
-if make -C "$KDIR" M=$WS/src/lkm4ctr/vendor VNS_LITE=1 LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-    if [ -f $WS/src/lkm4ctr/vendor/lkm4ctr_lite.ko ]; then
-        cp $WS/src/lkm4ctr/vendor/lkm4ctr_lite.ko "$OUT/lkm4ctr-lite-$KMI.ko" && log "  [OK]"
+LKM4CTR_SRC="$WS/src/lkm4ctr/vendor"
+make -C "$KDIR" M="$LKM4CTR_SRC" clean >/dev/null 2>&1 || true
+if make -C "$KDIR" M="$LKM4CTR_SRC" VNS_LITE=1 LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
+    if [ -f "$LKM4CTR_SRC/lkm4ctr_lite.ko" ]; then
+        cp "$LKM4CTR_SRC/lkm4ctr_lite.ko" "$OUT/lkm4ctr-lite-$KMI.ko" && log "  [OK]"
     else
         warn "lkm4ctr_lite @ $KMI (无产物)"
     fi
@@ -244,7 +235,7 @@ fi
 # 4) droidspaces_core —— 仓库内组件合并成一个模块
 #
 # 一次装载、一份 hk 引擎、一个 vermagic。组件表：
-#   pids / cpu / uart_guard / devtmpfs / ip6nat / macvlan
+#   lkm4ctr / pids / cpu / uart_guard / devtmpfs / ip6nat / macvlan
 # 每个组件独立 init，失败只降级；component_blacklist=pids,cpu 可在装载时
 # 跳过指定组件。源码平铺到 stage 目录：kbuild 的 M= 只认模块目录内的对象，
 # 头文件里的 -include 也依赖它们与 .c 同目录。
@@ -259,6 +250,13 @@ for d in core cgrouplimits devtmpfs_lkm net_ip6nat; do
 done
 cp "$WS/src/core/Makefile" "$DST/Makefile"
 cp -r "$WS/src/hk" "$DST/hk"
+# lkm4ctr 的 vendor/ 与 glue/ 整体并入；它自带的 hk 对象不编，
+# glue/hk 用本仓库的 hk 头文件（引擎只有 src/hk 一份）。
+mkdir -p "$DST/lkm4ctr"
+cp -a "$WS/src/lkm4ctr/vendor" "$DST/lkm4ctr/"
+cp -a "$WS/src/lkm4ctr/glue" "$DST/lkm4ctr/"
+rm -rf "$DST/lkm4ctr/glue/hk"
+cp -r "$WS/src/hk" "$DST/lkm4ctr/glue/hk"
 # macvlan is taken from the matching kernel tree, rewritten for vendor
 # kernels and built as a component of droidspaces_core.
 if [ -n "$KSRC" ] && [ -f "$KSRC/drivers/net/macvlan.c" ]; then
@@ -522,7 +520,7 @@ fi
   # 所以这里明确点名缺失项并返回非 0：宁可这一格红，也不要发出残缺的包。
   # ---------------------------------------------------------------------
   missing=""
-  for want in lkm4ctr droidspaces_core vkms; do
+  for want in droidspaces_core vkms; do
       [ -f "$OUT/$want-$KMI.ko" ] || missing="$missing $want"
   done
   if [ -n "$missing" ]; then

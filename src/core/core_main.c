@@ -17,6 +17,8 @@
 #include "common.h"
 #include "component.h"
 
+int droid_lkm4ctr_component_init(void);
+void droid_lkm4ctr_component_exit(void);
 int droid_devtmpfs_component_init(void);
 void droid_devtmpfs_component_exit(void);
 int droid_ip6nat_component_init(void);
@@ -31,6 +33,7 @@ int droid_uart_guard_component_init(void);
 void droid_uart_guard_component_exit(void);
 
 static const struct droid_component droid_core_components[] = {
+	{ "lkm4ctr",    droid_lkm4ctr_component_init,    droid_lkm4ctr_component_exit    },
 	{ "pids",       droid_pids_component_init,       droid_pids_component_exit       },
 	{ "cpu",        droid_cpu_component_init,        droid_cpu_component_exit        },
 	{ "uart_guard", droid_uart_guard_component_init, droid_uart_guard_component_exit },
@@ -57,5 +60,5 @@ module_init(droid_core_init);
 module_exit(droid_core_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Droidspaces core components: pids, cpu, uart_guard, devtmpfs, ip6nat, macvlan");
+MODULE_DESCRIPTION("Droidspaces core components: lkm4ctr, pids, cpu, uart_guard, devtmpfs, ip6nat, macvlan");
 MODULE_AUTHOR("misaka5202");

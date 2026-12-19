@@ -492,40 +492,8 @@ load_mod() {
 }
 
 dlog "${M_LOG_LOADING}"
-# lkm4ctr 有两个变体：
-#   lkm4ctr-<kmi>.ko       带 vendored overlayfs
-#   lkm4ctr-lite-<kmi>.ko  不带（给裁了 VFS 导出表的厂商内核）
-# 先试完整版；失败且 lite 存在时回退。lite 至少保住 PID/IPC/UTS namespace，
-# 也就是 Droidspaces 的硬性前提。
-#
-# lite 只是完整版的内部回退，不是给用户单独选的开关；所以 ko_switch 只认
-# lkm4ctr 这一个键。关掉它 = 两个变体都不加载，并在日志里显著提示后果。
-if ko_gate lkm4ctr ""; then
-    _v=$(ko_switch_val lkm4ctr)
-    [ "$_v" = "1" ] && dlog "[INFO] lkm4ctr ${M_KO_ON_SWITCH}"
-    # 安装时从 /proc/kallsyms 抓到的地址（P3 第二条解析路径），没有就不传。
-    # The address captured at install time (second resolution path), if any.
-    _klp_param=""
-    [ -s "$MODDIR/klp_addr" ] && _klp_param="klp_addr=$(cat "$MODDIR/klp_addr" 2>/dev/null)"
-    load_mod lkm4ctr "$_klp_param"
-    if ! mod_loaded lkm4ctr; then
-        if [ -f "$MODDIR/ko/lkm4ctr-lite-$KMI.ko" ]; then
-            dlog "$M_LITE_FALLBACK"
-            load_mod lkm4ctr-lite ""
-            if mod_loaded lkm4ctr-lite; then
-                dlog "$M_LITE_OK"
-            else
-                dlog "$M_LITE_FAIL"
-            fi
-        else
-            dlog "$M_LITE_ABSENT"
-        fi
-    fi
-else
-    # 用户显式关掉 lkm4ctr：尊重选择，但它是容器 namespace 的前提，
-    # 后果必须在日志里说清楚（这是唯一关掉会废掉核心功能的模块）。
-    [ "$(ko_switch_val lkm4ctr)" = "0" ] && dlog "[WARN] ${M_KO_LKM4CTR_WARN}"
-fi
+# lkm4ctr 现在是 droidspaces_core 的组件（见下面的核心模块段）。
+# lkm4ctr-lite 仍是独立模块，只在 core 装不上时作为回退。
 # ---------------------------------------------------------------------------
 # droidspaces_core —— 仓库自有组件合并模块
 #   pids / cpu / uart_guard / devtmpfs / ip6nat / macvlan
@@ -552,6 +520,10 @@ if [ "$(ko_switch_val droid_lkm_cg)" = "0" ]; then
     _add_bl uart_guard
 fi
 [ "$(ko_switch_val macvlan)" = "0" ] && _add_bl macvlan
+if [ "$(ko_switch_val lkm4ctr)" = "0" ]; then
+    _add_bl lkm4ctr
+    dlog "[WARN] ${M_KO_LKM4CTR_WARN}"
+fi
 [ -e "$DSM_DIR/disable_pids" ] && _add_bl pids
 [ -e "$DSM_DIR/disable_cpu" ] && _add_bl cpu
 [ -e "$DSM_DIR/disable_uart_guard" ] && _add_bl uart_guard
@@ -566,7 +538,24 @@ if [ -r "$DSM_DIR/component_blacklist" ]; then
 fi
 [ -n "$_core_bl" ] && dlog "[INFO] droidspaces_core component_blacklist=$_core_bl"
 if ko_gate droidspaces_core ""; then
-    load_mod droidspaces_core "devtmpfs_probe=2${_core_bl:+ component_blacklist=$_core_bl}"
+    _core_params="devtmpfs_probe=2${_core_bl:+ component_blacklist=$_core_bl}"
+    if ! load_mod droidspaces_core "$_core_params"; then
+        # 完整版 lkm4ctr 编在 core 里；core 整体装不上时退回 lite，
+        # 再带 component_blacklist=lkm4ctr 重试 core，至少保住 namespace/IPC。
+        if [ -f "$MODDIR/ko/lkm4ctr-lite-$KMI.ko" ]; then
+            dlog "$M_LITE_FALLBACK"
+            load_mod lkm4ctr-lite ""
+            if mod_loaded lkm4ctr-lite; then
+                dlog "$M_LITE_OK"
+                _add_bl lkm4ctr
+                load_mod droidspaces_core "devtmpfs_probe=2${_core_bl:+ component_blacklist=$_core_bl}"
+            else
+                dlog "$M_LITE_FAIL"
+            fi
+        else
+            dlog "$M_LITE_ABSENT"
+        fi
+    fi
 fi
 # ---------------------------------------------------------------------------
 # 平台判定
