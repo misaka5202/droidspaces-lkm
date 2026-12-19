@@ -1,0 +1,73 @@
+diff --git a/glue/vendor_kernel_procfs.c b/glue/vendor_kernel_procfs.c
+--- a/glue/vendor_kernel_procfs.c
++++ b/glue/vendor_kernel_procfs.c
+@@ -378,6 +378,59 @@
+ 		    vendor_kernel_hook_proc_pid_make_inode,
+ 		    &vns_proc_pid_make_inode_real);
+ 
++/*
++ * Recover the task for a /proc/<pid>/ns directory whose inode predates the
++ * proc_pid_make_inode() capture hook (e.g. /proc/1/ns, faulted in by early
++ * boot before this module loaded). Those cached inodes never enter the
++ * inode->pid side table, so the arbitrary-PID fallback above stays ENOENT
++ * for them -- and Droidspaces' container-status check stats
++ * /proc/1/ns/pid as the host PID namespace reference whenever the kernel
++ * was built without CONFIG_PID_NS and therefore omits NSpid from status.
++ *
++ * Only a canonical numeric /proc/<pid> parent and the initial PID namespace
++ * are accepted, keeping this recovery from mapping a numeric directory from
++ * a procfs mounted in another namespace to the wrong task.
++ */
++static struct task_struct *vns_proc_ns_numeric_parent_task(struct dentry *parent)
++{
++	struct dentry *pid_dentry;
++	const unsigned char *name;
++	unsigned int len, i;
++	long nr = 0;
++	struct pid *pid;
++	struct task_struct *task;
++
++	if (!parent || !parent->d_parent || parent->d_parent == parent)
++		return NULL;
++	pid_dentry = parent->d_parent;
++	name = pid_dentry->d_name.name;
++	len = pid_dentry->d_name.len;
++	if (!name || !len || len > 10 || name[0] == '0')
++		return NULL;
++	for (i = 0; i < len; i++) {
++		if (!isdigit(name[i]))
++			return NULL;
++		nr = nr * 10 + (name[i] - '0');
++	}
++	if (nr <= 0 || nr > INT_MAX)
++		return NULL;
++	if (task_active_pid_ns(current)->level != 0)
++		return NULL;
++
++	pid = find_get_pid((pid_t)nr);
++	if (!pid)
++		return NULL;
++	task = get_pid_task(pid, PIDTYPE_PID);
++	put_pid(pid);
++	if (!task)
++		return NULL;
++	if (!pid_alive(task)) {
++		put_task_struct(task);
++		return NULL;
++	}
++	return task;
++}
++
+ static struct task_struct *vns_proc_ns_parent_task(struct dentry *parent)
+ {
+ 	static const struct {
+@@ -635,6 +688,9 @@
+ 		/* Keep the late-loaded self/thread-self compatibility path. */
+ 		task = vns_proc_ns_parent_task(dentry->d_parent);
+ 	if (!task)
++		/* Pre-module-load /proc/<pid>/ns inodes are not in the side table. */
++		task = vns_proc_ns_numeric_parent_task(dentry->d_parent);
++	if (!task)
+ 		return res;
+ 	candidate = kmalloc(sizeof(*candidate), GFP_KERNEL);
+ 	if (!candidate || !try_module_get(THIS_MODULE)) {
