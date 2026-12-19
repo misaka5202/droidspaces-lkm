@@ -167,7 +167,14 @@ droid_lkm_cg=0
 
 A missing, empty, or malformed `ko_switch` falls through entirely to 2 and 3 —
 one bad line (wrong name, value other than `0`/`1`, missing `=`) is logged as a
-warning and ignored, never affecting the other modules. `action.sh doctor` prints
+warning and ignored, never affecting the other modules.
+
+Components merged into one module (`droid_lkm_cg`) can also be switched off
+one by one: write a comma-separated list of component names (`pids`, `cpu`)
+into `/data/adb/modules/droidspaces_lkm/component_blacklist`. `service.sh`
+passes it as the `component_blacklist=` module parameter; a missing or empty
+file keeps every component enabled, and a component that fails to initialize is
+skipped with a warning instead of taking the whole module down. `action.sh doctor` prints
 a machine-readable `ko_mod <name> switch=<1|0|default> loaded=<yes|no>` line per
 module, so you can confirm the effective state after reboot.
 

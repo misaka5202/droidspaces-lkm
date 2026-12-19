@@ -627,7 +627,15 @@ MODDIR="/data/adb/modules/droidspaces_lkm"
 _legacy_cg=""
 [ -e "$MODDIR/disable_pids" ] && _legacy_cg="$MODDIR/disable_pids"
 [ -e "$MODDIR/disable_cpu" ] && _legacy_cg="$MODDIR/disable_cpu"
-ko_gate droid_lkm_cg "$_legacy_cg" && load_mod droid_lkm_cg ""
+# 组件级开关：component_blacklist 里写逗号分隔的组件名（如 pids,cpu）。
+# 合并后的 droid_lkm_cg 会跳过这些组件、其余照常初始化（失败也只降级）。
+# 文件不存在或为空 = 全部启用。
+_cg_bl=""
+if [ -r "$MODDIR/component_blacklist" ]; then
+    _cg_bl=$(tr -d ' \t\r\n' < "$MODDIR/component_blacklist")
+    [ -n "$_cg_bl" ] && dlog "[INFO] droid_lkm_cg component_blacklist=$_cg_bl"
+fi
+ko_gate droid_lkm_cg "$_legacy_cg" && load_mod droid_lkm_cg "${_cg_bl:+component_blacklist=$_cg_bl}"
 
 # uart_guard：串口 sysfs 属性会去锁一个可能已损坏的 tty_port mutex，
 # 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。

@@ -145,6 +145,11 @@ droid_lkm_cg=0
 会为每个模块打印机器可读的 `ko_mod <name> switch=<1|0|default> loaded=<yes|no>`
 行，重启后据此确认实际生效状态。
 
+合并进同一模块（`droid_lkm_cg`）的组件还能逐个关掉：把逗号分隔的组件名（`pids`、
+`cpu`）写进 `/data/adb/modules/droidspaces_lkm/component_blacklist`，`service.sh`
+会把它作为 `component_blacklist=` 参数传给模块。文件不存在或为空时全部组件启用；
+某个组件初始化失败只会被跳过并记一条警告，不会拖垮整个模块。
+
 > [!WARNING]
 > `lkm4ctr` 提供容器必需的 PID/IPC/UTS 命名空间。把它**关掉**会让 Droidspaces
 > 容器无法启动。选择时页面会警告，`service.sh` 开机也会记一条 `WARN`。
