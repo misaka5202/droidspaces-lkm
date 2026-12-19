@@ -113,9 +113,21 @@ static void ctl_cgroup_put(struct cgroup *cgrp)
 }
 
 /* 调用前索引已被摘除；必须在可睡眠上下文调用（synchronize_rcu 会睡） */
+static void __nocfi cpu_sig_cgroup(struct cgroup *cgrp, int sig);
+
 static void cpu_free_entry(unsigned long idx, struct cpu_priv *p)
 {
-	ctl_cgroup_put((struct cgroup *)idx);
+	struct cgroup *cgrp = (struct cgroup *)idx;
+
+	/*
+	 * 被限流冻住的进程在条目消失前必须恢复：tick 摘除条目或模块卸载
+	 * 之后没人会再给它们发 SIGCONT，否则永久停在 T 态。
+	 */
+	if (atomic64_read(&p->frozen)) {
+		atomic64_set(&p->frozen, 0);
+		cpu_sig_cgroup(cgrp, SIGCONT);
+	}
+	ctl_cgroup_put(cgrp);
 	synchronize_rcu();
 	kfree(p);
 }
@@ -547,12 +559,20 @@ static u64 __nocfi cpu_read_usage(struct cgroup *cgrp)
 					if (nkids >= 64)
 						break;
 					child = cc->cgroup;
+					/* 出 RCU 读区后还要解引用，先抓住引用 */
+					ctl_cgroup_get(child);
 					kids[nkids++] = child;
 				}
 				rcu_read_unlock();
 			}
-			if (n > 4096)
+			if (n > 4096) {
+				/* 提前退出：还没处理到的子 cgroup 也要放引用 */
+				while (ki < nkids)
+					ctl_cgroup_put(kids[ki++]);
 				break;
+			}
+			if (c != cur)
+				ctl_cgroup_put(c);
 		}
 		(void)csss;
 		if (cpu_debug) {
