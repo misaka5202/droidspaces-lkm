@@ -184,7 +184,9 @@ jobs:
           # src/abi is the only source of the BTF reader; stage it as ./abi.
           cp -r "$GITHUB_WORKSPACE/src/abi" /tmp/abi/abi
           cp "$GITHUB_WORKSPACE"/extra/abi_probe/* /tmp/abi/
-          make -C "$KDIR" M=/tmp/abi modules -j"$(nproc)" 2>&1 | tail -n 30
+          # 不截断：编译错误必须整条可见。
+          # No tail: every compile error must stay visible.
+          make -C "$KDIR" M=/tmp/abi modules -j"$(nproc)" 2>&1
           ls -la /tmp/abi/abi_probe.ko
 
       - name: Build init and initramfs
