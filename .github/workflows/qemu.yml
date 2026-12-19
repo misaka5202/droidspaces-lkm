@@ -131,7 +131,7 @@ jobs:
           set -euxo pipefail
           KDIR="/opt/ddk/kdir/$KMI"
           rm -rf /tmp/probe && mkdir -p /tmp/probe
-          cp -r "$GITHUB_WORKSPACE/extra/hk" /tmp/probe/hk
+          cp -r "$GITHUB_WORKSPACE/src/hk" /tmp/probe/hk
           cp "$GITHUB_WORKSPACE"/extra/kprobe_probe/* /tmp/probe/
           # 目标列表在编译期写进模块：文件名和模块参数都有长度上限，
           # 这条列表远长于两者。

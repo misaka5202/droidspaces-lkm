@@ -31,13 +31,13 @@ FAILED=()
 log() { echo ">>> $*"; }
 warn() { echo "::warning::$*"; FAILED+=("$*"); }
 
-# hk 引擎是公共源码（仓库里只维护 extra/hk/ 一份），但 kbuild 的 M= 编译
+# hk 引擎是公共源码（仓库里只维护 src/hk/ 一份），但 kbuild 的 M= 编译
 # 只接受模块目录内的对象，不能引用 ../*.o。所以编译前把源码复制进模块
 # 目录，构建结束随 .o 清理一起删掉（见 .gitignore）。
 stage_common() {
     local src="$1"
     rm -rf "$src/hk"
-    cp -r "$WS/extra/hk" "$src/hk"
+    cp -r "$WS/src/hk" "$src/hk"
 }
 
 
