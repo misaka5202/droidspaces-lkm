@@ -88,6 +88,9 @@
 #include <linux/spinlock.h>
 
 #include "shadow_hook.h"
+/* [INLINE] inline 文本改写后端（优先），kprobe 仅作短函数兜底 */
+int shadow_inline_install(struct shadow_hook *hook);
+void shadow_inline_remove(struct shadow_hook *hook);
 #include "lkm4ctr_log.h"
 
 #define SHADOW_HIJACK_VERSION	"1.0"
@@ -899,6 +902,26 @@ void __nocfi shadow_hook_remove(struct shadow_hook *hook)
 EXPORT_SYMBOL_GPL(shadow_hook_remove);
 
 #else /* !(CONFIG_FUNCTION_TRACER && CONFIG_DYNAMIC_FTRACE) */
+/*
+ * inline 文本改写开关，默认关闭。
+ *
+ * 为什么不默认开：inline 会直接改写函数入口的指令。这个模块钩了 55 个函数，
+ * 包括 __arm64_sys_openat、getuid 系列、prepare_creds、get_fs_type 这些
+ * 每次系统调用/每次权限检查都要走的路径。实测手动 insmod 一切正常，但开机
+ * 由 service.sh 加载时会出现整个系统卡死（无 panic、adb 失联、管理器 ANR），
+ * 且无法用手动加载复现。
+ *
+ * 没有定位到根因之前，默认必须是保守的那个后端：kprobe 只是往函数入口插一个
+ * 断点，由内核的 kprobes 机制负责保存/恢复现场，出错时影响面小得多。
+ *
+ * 想实验 inline：insmod 后 echo 1 > /sys/module/lkm4ctr/parameters/inline_hooks
+ * 再重新加载本模块（或用 diagfs 重装钩子）。别放进开机自启。
+ */
+static bool inline_hooks;
+module_param_named(inline_hooks, inline_hooks, bool, 0644);
+MODULE_PARM_DESC(inline_hooks, "use inline text patching instead of kprobes (experimental, default off)");
+
+
 
 typedef int (*shadow_register_kprobe_t)(struct kprobe *);
 typedef void (*shadow_unregister_kprobe_t)(struct kprobe *);
@@ -1016,12 +1039,44 @@ int shadow_hook_install(struct shadow_hook *hook)
 	if (!hook->address)
 		return -ENOENT;
 
-	*((unsigned long *)hook->original) = hook->address;
+	/*
+	 * [INLINE] 先试 inline 文本改写。成功后 hook->original 指向 trampoline
+	 * （不是被改写的入口），替换函数调用 original 时执行被搬走的原始指令，
+	 * 不会落回补丁点，因此不需要递归保护。
+	 * 函数入口装不下改写窗口时引擎返回 -EOPNOTSUPP，此时回落到 kprobe。
+	 */
+	err = inline_hooks ? shadow_inline_install(hook) : -EOPNOTSUPP;
+	if (!err) {
+		hook->inline_active = true;
+		/*
+		 * [NO-RETPROBE] inline 生效时**不装 kretprobe**。
+		 *
+		 * 那个 retprobe 的目的是"重定向期间持有模块引用"：ftrace 和 kprobe
+		 * 都是把调用劫持进替换函数，需要防中途卸载。inline 是入口直接跳过去，
+		 * 替换函数就在本模块里，这份引用没有意义；它反而给每次被 hook 的调用
+		 * 多带来一次陷阱 —— 正是本次改造要消掉的开销。
+		 *
+		 * 其回调里的 module_put() 在开 KCFI 的内核上还会触发 CFI 陷阱
+		 * （本机实测 pc=module_put+0xac，每次 hook 命中都炸）。
+		 *
+		 * 卸载安全改由 shadow_inline_remove() 的 RCU 同步 + 卸载检查保证。
+		 */
+		return 0;
+	}
+
+	pr_debug("shadow_hook: inline %s unavailable (%d), kprobe fallback\n",
+		 hook->resolved_name, err);
+
+	/* kprobe 路径必须保留 retprobe：它靠这个持有模块引用防中途卸载 */
 	new_retprobe = !hook->retprobe_installed;
 	err = shadow_hook_retprobe_install(hook);
 	if (err)
 		return err;
 
+	pr_debug("shadow_hook: inline %s unavailable (%d), kprobe fallback\n",
+		 hook->resolved_name, err);
+
+	*((unsigned long *)hook->original) = hook->address;
 	memset(&hook->kp, 0, sizeof(hook->kp));
 	hook->kp.addr = (kprobe_opcode_t *)hook->address;
 	hook->kp.pre_handler = shadow_hook_pre_handler;
@@ -1051,7 +1106,12 @@ void shadow_hook_remove(struct shadow_hook *hook)
 	if (!hook->installed)
 		return;
 
-	shadow_hook_unregister_kprobe(&hook->kp);
+	if (hook->inline_active) {
+		shadow_inline_remove(hook);
+		hook->inline_active = false;
+	} else {
+		shadow_hook_unregister_kprobe(&hook->kp);
+	}
 	hook->installed = false;
 }
 EXPORT_SYMBOL_GPL(shadow_hook_remove);

@@ -61,6 +61,14 @@
 #include <linux/ratelimit.h>
 #include "overlayfs.h"
 
+/* [TRIM-COMPAT] VFS helpers this file calls may be trimmed from the
+ * module symbol table on production GKI. The compat header declares
+ * them as runtime pointers and #defines the bare names, so every call
+ * site below goes through the resolved address instead of a static
+ * import. Included after the kernel headers so typeof() sees the real
+ * declarations. */
+#include "../../../glue/vendor_kernel_ovl_vfs_compat.h"
+
 static int ovl_encode_maybe_copy_up(struct dentry *dentry)
 {
 	int err;

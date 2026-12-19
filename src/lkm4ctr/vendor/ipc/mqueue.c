@@ -75,6 +75,11 @@
 #include <net/sock.h>
 #include "util.h"
 
+/* [TRIM-COMPAT] helpers this file calls may be trimmed from the module
+ * symbol table on production GKI; the compat header turns them into
+ * runtime pointers so no static import is emitted. */
+#include "../../glue/vns_vfs_shared_syms.h"
+
 #undef SYSCALL_METADATA
 #define SYSCALL_METADATA(sname, nb, ...)
 
@@ -922,7 +927,6 @@ static struct ext_wait_queue *wq_get_first_waiter(
 		return NULL;
 	return list_entry(ptr, struct ext_wait_queue, list);
 }
-
 
 static inline void set_cookie(struct sk_buff *skb, char code)
 {
@@ -1940,8 +1944,9 @@ static int init_mqueue_fs(void)
 	spin_lock_init(&mq_lock);
 
 	error = mq_init_ns(&init_ipc_ns);
-	if (error)
+	if (error) {
 		goto out_filesystem;
+	}
 
 	return 0;
 

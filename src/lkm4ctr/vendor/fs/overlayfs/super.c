@@ -1726,7 +1726,10 @@ void vns_ovl_exit(void)
 	 * destroy cache.
 	 */
 	rcu_barrier();
-	kmem_cache_destroy(ovl_inode_cachep);
+	if (ovl_inode_cachep) {
+		kmem_cache_destroy(ovl_inode_cachep);
+		ovl_inode_cachep = NULL;
+	}
 }
 
 /*

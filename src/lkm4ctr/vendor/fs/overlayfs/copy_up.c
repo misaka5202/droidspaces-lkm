@@ -68,6 +68,14 @@
 #include <linux/exportfs.h>
 #include "overlayfs.h"
 
+/* [TRIM-COMPAT] VFS helpers this file calls may be trimmed from the
+ * module symbol table on production GKI. The compat header declares
+ * them as runtime pointers and #defines the bare names, so every call
+ * site below goes through the resolved address instead of a static
+ * import. Included after the kernel headers so typeof() sees the real
+ * declarations. */
+#include "../../../glue/vendor_kernel_ovl_vfs_compat.h"
+
 #define OVL_COPY_UP_CHUNK_SIZE (1 << 20)
 
 static int ovl_ccup_set(const char *buf, const struct kernel_param *param)

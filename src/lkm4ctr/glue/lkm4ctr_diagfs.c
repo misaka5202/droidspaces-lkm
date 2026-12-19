@@ -224,6 +224,14 @@
 #include "lkm4ctr_diagfs.h"
 #include "lkm4ctr_compat.h"
 
+/* [TRIM-COMPAT] VFS helpers this file calls may be trimmed from the
+ * module symbol table on production GKI. The compat header declares
+ * them as runtime pointers and #defines the bare names, so every call
+ * site below goes through the resolved address instead of a static
+ * import. Included after the kernel headers so typeof() sees the real
+ * declarations. */
+#include "vns_vfs_shared_syms.h"
+
 #define LKM4CTR_DIAGFS_MAGIC	0x4C4B4D34 /* "LKM4" */
 #define LKM4CTR_DIAGFS_TAG	"diagfs"
 

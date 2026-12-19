@@ -276,3 +276,5 @@ long compat_ksys_old_shmctl(int shmid, int cmd, void __user *uptr);
 #endif
 
 #endif
+
+extern void ipc_keylist_clear(struct ipc_ids *ids);

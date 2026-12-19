@@ -304,8 +304,14 @@ int vns_nsfs_lifecycle_init(void)
 			    installed);
 		return -ENOENT;
 	}
-	if (!nsfs_evict_hook.retprobe_installed ||
-	    !nsfs_path_hook.retprobe_installed) {
+	/*
+	 * [INLINE] inline 后端不装 retprobe（见 shadow_hijack.c 的 NO-RETPROBE
+	 * 说明），所以这里接受 inline_active 作为等效的卸载安全保证。
+	 */
+	if ((!nsfs_evict_hook.retprobe_installed &&
+	     !nsfs_evict_hook.inline_active) ||
+	    (!nsfs_path_hook.retprobe_installed &&
+	     !nsfs_path_hook.inline_active)) {
 		shadow_hook_remove_all(vns_nsfs_lifecycle_hooks);
 		LKM4CTR_ERR("vendor_kernel",
 			    "required NSFS lifetime hook lacks its unload-safety retprobe");

@@ -37,6 +37,11 @@
 #include "../include/uapi/vendor_kernel.h"
 #include "../../glue/lkm4ctr_log.h"
 
+/* [TRIM-COMPAT] helpers this file calls may be trimmed from the module
+ * symbol table on production GKI; the compat header turns them into
+ * runtime pointers so no static import is emitted. */
+#include "../../glue/vns_vfs_shared_syms.h"
+
 #define VNS_IPC_NS_HASH_BITS 8
 
 struct vns_ipc_ns_entry {

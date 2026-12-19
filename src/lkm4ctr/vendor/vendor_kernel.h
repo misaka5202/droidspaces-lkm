@@ -135,6 +135,7 @@ int vns_procfs_compat_detach_init_pidns_ops(void);
 extern struct mnt_namespace *(*vns_copy_mnt_ns_fn)(unsigned long, struct mnt_namespace *, struct user_namespace *, struct fs_struct *);
 extern void (*vns_put_mnt_ns_fn)(struct mnt_namespace *);
 extern struct net *(*vns_copy_net_ns_fn)(unsigned long, struct user_namespace *, struct net *);
+extern struct cgroup_namespace *(*vns_copy_cgroup_ns_fn)(unsigned long, struct user_namespace *, struct cgroup_namespace *);
 /*
  * [BUILD-COMPAT] Real kernel's own (non-exported, non-static) free_nsproxy(),
  * resolved by name so a *foreign* (non-module-owned) struct nsproxy * whose

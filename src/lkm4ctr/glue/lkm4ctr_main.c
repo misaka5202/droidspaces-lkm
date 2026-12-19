@@ -6,6 +6,8 @@
 #include "lkm4ctr_log.h"
 #include "shadow_hook.h"
 
+int vns_trim_symbols_init(void);
+int vns_ovl_vfs_compat_resolve(void);
 int vendor_kernel_init(void);
 int vendor_kernel_module_exit(void);
 void vns_user_ns_exit(void);
@@ -34,6 +36,30 @@ static int __init lkm4ctr_init(void)
 			    ret);
 		return ret;
 	}
+
+	/*
+	 * 同名的 file_remove_privs / kill_pid 是转发定义，必须在
+	 * shadow_hijack_init() 之后解析 —— 那一步才建立起 kallsyms 查询机制。
+	 * 解析失败不阻断加载：这两个符号都有降级路径。
+	 */
+	vns_trim_symbols_init();
+
+	/*
+	 * 解析 VFS 兼容清单里的符号。
+	 *
+	 * 这一步原本只在 overlayfs 初始化时做（vendor/fs/overlayfs/super.c），
+	 * 但那发生在 vendor_kernel_init() 之后。而 vendor_kernel_init() 里的
+	 * mqueue 初始化要经过 mqueue_fill_super()，那条路径会调用
+	 * inc_nlink/ihold/d_instantiate/current_umask 等 —— 如果这时指针还是
+	 * NULL，同名转发函数就是空操作，inode 建不出来，
+	 * mq_init_ns 最终返回 -ENOMEM（实测 Qualcomm SM7675 / 6.1.138：
+	 * "failed to init default ipc namespace (-12)"）。
+	 *
+	 * 所以提前到这里。解析失败不阻断加载：overlayfs 会自己再调一次并
+	 * 按需降级，其它子系统各有兜底。
+	 */
+	/* 返回 0 表示「尽力解析完成」；失败数已在函数内部记入日志。 */
+	vns_ovl_vfs_compat_resolve();
 
 	ret = vendor_kernel_init();
 	if (ret) {

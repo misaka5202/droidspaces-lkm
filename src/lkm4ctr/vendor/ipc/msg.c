@@ -73,6 +73,11 @@
 #define free_ipcs vns_free_ipcs
 #include "util.h"
 
+/* [TRIM-COMPAT] helpers this file calls may be trimmed from the module
+ * symbol table on production GKI; the compat header turns them into
+ * runtime pointers so no static import is emitted. */
+#include "../../glue/vns_vfs_shared_syms.h"
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 static inline void vns_msg_hdrs_add(struct ipc_namespace *ns, unsigned long delta)
 {
@@ -1410,7 +1415,7 @@ void msg_exit_ns(struct ipc_namespace *ns)
 {
 	free_ipcs(ns, &msg_ids(ns), freeque);
 	idr_destroy(&ns->ids[IPC_MSG_IDS].ipcs_idr);
-	rhashtable_destroy(&ns->ids[IPC_MSG_IDS].key_ht);
+	ipc_keylist_clear(&ns->ids[IPC_MSG_IDS]);
 	vns_msg_accounting_destroy(ns);
 }
 

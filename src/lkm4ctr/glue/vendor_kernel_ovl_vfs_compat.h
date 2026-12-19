@@ -130,9 +130,86 @@ int vfs_path_lookup(struct dentry *dentry, struct vfsmount *mnt,
  * need the pre-rename name resolved. */
 #define VNS_OVL_TIER_HAVE_D_MARK_TMPFILE (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 7, 0))
 #if VNS_OVL_TIER_HAVE_D_MARK_TMPFILE
-#define VNS_OVL_VFSC_DTMPFILE_ENTRY(X)
+#define VNS_OVL_VFSC_DTMPFILE_ENTRY(X) X(d_mark_tmpfile)
 #else
 #define VNS_OVL_VFSC_DTMPFILE_ENTRY(X) X(d_tmpfile)
+#endif
+
+/* d_parent_ino() 是 6.12 新增（fs/dcache.c, EXPORT_SYMBOL）。 */
+#define VNS_OVL_HAVE_D_PARENT_INO (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0))
+#if VNS_OVL_HAVE_D_PARENT_INO
+#define VNS_OVL_VFSC_PARENT_INO_ENTRY(X) X(d_parent_ino)
+#else
+#define VNS_OVL_VFSC_PARENT_INO_ENTRY(X)
+#endif
+
+/*
+ * generic_encode_ino32_fh()：6.9 引入（fs/exportfs/expfs.c, EXPORT_SYMBOL）。
+ *
+ * ovl 用它做默认编码器的判定：
+ *   if (sb->s_export_op->encode_fh == generic_encode_ino32_fh)
+ * 这是运行时比较，不是编译期初始化器，所以 (*ptr) 形式可用。
+ * 6.9 以下由下面的 #define ... NULL 降级处理（那时默认编码器就是 NULL）。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
+#define VNS_OVL_VFSC_INO32FH_ENTRY(X) X(generic_encode_ino32_fh)
+#else
+#define VNS_OVL_VFSC_INO32FH_ENTRY(X)
+#endif
+
+/* kmem_cache_alloc_lru() was introduced at 6.0 (<linux/slab.h>). The MID tier
+ * spans [5.12, 6.3), so 5.15-shaped kernels have no such function at all --
+ * and listing a helper the tier's kernel lacks makes pass 1's typeof() fail
+ * with "use of undeclared identifier". It therefore needs a conditional entry
+ * rather than a plain X(...), same rule as d_tmpfile above. */
+#define VNS_OVL_HAVE_KMEM_CACHE_ALLOC_LRU (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0))
+#if VNS_OVL_HAVE_KMEM_CACHE_ALLOC_LRU
+#define VNS_OVL_VFSC_KMLRU_ENTRY(X) X(kmem_cache_alloc_lru)
+#else
+#define VNS_OVL_VFSC_KMLRU_ENTRY(X)
+#endif
+
+/*
+ * kmem_cache_alloc_lru 的三种取法：
+ *
+ *   [6.0, 6.10)   普通函数 kmem_cache_alloc_lru
+ *   [6.10, ...)   宏 + kmem_cache_alloc_lru_noprof
+ *   <6.0          没有这个函数
+ *
+ * 分界点是 6.10（不是 6.12）：6.10 引入 alloc_hooks 包装，
+ * kmem_cache_alloc_lru 从此变成宏，真正的符号叫 _noprof。
+ *
+ * 三个宏是**并列**的，不是嵌套 —— 嵌套会让 HAVE 为 false 时
+ * 后面两个未定义。
+ */
+#if VNS_OVL_HAVE_KMEM_CACHE_ALLOC_LRU && \
+	LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
+#define VNS_OVL_VFSC_KMLRU_NO_PROF_ENTRY(X) X(kmem_cache_alloc_lru)
+#else
+#define VNS_OVL_VFSC_KMLRU_NO_PROF_ENTRY(X)
+#endif
+
+#if VNS_OVL_HAVE_KMEM_CACHE_ALLOC_LRU && \
+	LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
+#define VNS_OVL_VFSC_KMLRU_PROF_ENTRY(X) X(kmem_cache_alloc_lru_noprof)
+#else
+#define VNS_OVL_VFSC_KMLRU_PROF_ENTRY(X)
+#endif
+
+/*
+ * percpu_counter 的 _many 变体是 6.6 引入的：
+ *   <6.6   __percpu_counter_init(fbc, amount, gfp, key)
+ *          percpu_counter_destroy(fbc)
+ *   >=6.6  __percpu_counter_init_many(fbc, amount, gfp, nr, key)
+ *          percpu_counter_destroy_many(fbc, nr)
+ * 源码在 6.6+ 会调到 _many 名字（percpu_counter_init 宏展开）。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+#define VNS_OVL_VFSC_PCPU_INIT_ENTRY(X) X(__percpu_counter_init_many)
+#define VNS_OVL_VFSC_PCPU_DESTROY_ENTRY(X) X(percpu_counter_destroy_many)
+#else
+#define VNS_OVL_VFSC_PCPU_INIT_ENTRY(X)
+#define VNS_OVL_VFSC_PCPU_DESTROY_ENTRY(X)
 #endif
 
 /* backing_file_open() exists since 6.6 (in <linux/fs.h>); the full
@@ -465,6 +542,9 @@ static inline void generic_fill_statx_attr(struct inode *inode, struct kstat *st
 	X(override_creds)
 #endif
 #define VNS_OVL_VFS_COMPAT_LIST(X) \
+	VNS_OVL_VFSC_KMLRU_NO_PROF_ENTRY(X) \
+	VNS_OVL_VFSC_KMLRU_PROF_ENTRY(X) \
+	X(finish_open) \
 	X(prepare_creds) \
 	X(errseq_sample) \
 	X(mntput) \
@@ -534,11 +614,50 @@ static inline void generic_fill_statx_attr(struct inode *inode, struct kstat *st
 	X(security_file_ioctl) \
 	X(iterate_dir) \
 	X(vfs_setpos) \
+	X(get_next_ino) \
+	X(__insert_inode_hash) \
+	X(capable_wrt_inode_uidgid) \
+	X(clear_inode) \
+	X(clear_nlink) \
+	X(current_umask) \
+	X(d_add) \
+	X(d_instantiate) \
+	X(d_make_root) \
+	X(d_obtain_alias) \
+	X(d_path) \
+	X(d_splice_alias) \
+	X(drop_nlink) \
+	X(generic_permission) \
+	X(iget5_locked) \
+	X(ilookup5) \
+	X(in_group_p) \
+	X(inc_nlink) \
+	X(init_special_inode) \
+	X(inode_init_once) \
+	X(inode_init_owner) \
+	X(inode_set_flags) \
+	X(notify_change) \
+	X(set_nlink) \
+	X(setattr_prepare) \
+	X(sync_filesystem) \
+	X(touch_atime) \
+	X(truncate_inode_pages_final) \
+	X(unlock_new_inode) \
+	X(vfs_fsync) \
+	X(vfs_fsync_range) \
+	X(vfs_getattr_nosec) \
 	VNS_OVL_VFSC_KFOPEN_ENTRY(X) \
 	VNS_OVL_VFSC_BFOPEN_ENTRY(X) \
 	VNS_OVL_VFSC_VPMSEP_ENTRY(X) \
 	VNS_OVL_VFSC_VMASETFILE_ENTRY(X) \
-	VNS_OVL_VFSC_DTMPFILE_ENTRY(X)
+	VNS_OVL_VFSC_DTMPFILE_ENTRY(X) \
+	X(ihold) \
+	X(generic_read_dir) \
+	VNS_OVL_VFSC_PARENT_INO_ENTRY(X) \
+	VNS_OVL_VFSC_PCPU_INIT_ENTRY(X) \
+	VNS_OVL_VFSC_PCPU_DESTROY_ENTRY(X) \
+	VNS_OVL_VFSC_INO32FH_ENTRY(X)
+
 
 #if !VNS_OVL_NEED_BACKING_FILE_FALLBACK
 #define VNS_OVL_VFS_COMPAT_LIST_BF(X) \
@@ -643,9 +762,48 @@ static inline void generic_fill_statx_attr(struct inode *inode, struct kstat *st
 	X(security_file_ioctl) \
 	X(iterate_dir) \
 	X(vfs_setpos) \
+	X(__insert_inode_hash) \
+	X(capable_wrt_inode_uidgid) \
+	X(clear_inode) \
+	X(clear_nlink) \
+	X(d_instantiate) \
+	X(d_obtain_alias) \
+	X(d_splice_alias) \
+	X(drop_nlink) \
+	X(finish_open) \
+	X(generic_file_splice_read) \
+	X(generic_permission) \
+	X(iget5_locked) \
+	X(ihold) \
+	X(ilookup5) \
+	X(in_group_p) \
+	X(inc_nlink) \
+	X(init_special_inode) \
+	X(inode_init_once) \
+	X(inode_init_owner) \
+	X(inode_set_flags) \
+	X(notify_change) \
+	X(set_nlink) \
+	X(setattr_prepare) \
+	X(sync_filesystem) \
+	X(touch_atime) \
+	X(unlock_new_inode) \
+	X(vfs_fsync) \
+	X(current_umask) \
+	X(generic_read_dir) \
+	X(truncate_inode_pages_final) \
+	X(get_next_ino) \
+	X(percpu_counter_destroy) \
+	X(__percpu_counter_init) \
+	VNS_OVL_VFSC_KMLRU_ENTRY(X) \
 	X(lookup_positive_unlocked) \
 	VNS_OVL_VFSC_VMASETFILE_ENTRY(X) \
-	X(d_tmpfile)
+	X(d_tmpfile) \
+	X(d_add) \
+	X(d_make_root) \
+	X(d_path) \
+	X(vfs_fsync_range) \
+	X(vfs_getattr_nosec)
 
 #define VNS_OVL_VFS_COMPAT_LIST_BF(X) \
 	X(vfs_iter_read) \
@@ -656,9 +814,16 @@ static inline void generic_fill_statx_attr(struct inode *inode, struct kstat *st
 #endif /* MID */
 
 #if VNS_OVL_TIER_OLD
+/*
+ * [OLD-TIER] 下面这批在 5.10 上同样可能被裁：
+ * 它们都不涉及 idmap 参数（5.10 没有 idmapped mounts），
+ * 源码里的 [TIER-OLD] 分支用的是旧签名，typeof() 能取到正确类型。
+ * kmem_cache_alloc_lru 例外 —— 它是 6.0 才引入的，5.10 上不存在。
+ */
 #define VNS_OVL_VFS_COMPAT_LIST(X) \
 	X(mount_nodev) \
 	X(prepare_creds) \
+	X(get_next_ino) \
 	X(errseq_sample) \
 	X(mntput) \
 	X(__mnt_is_readonly) \
@@ -743,8 +908,38 @@ static inline void generic_fill_statx_attr(struct inode *inode, struct kstat *st
 	X(generic_fillattr) \
 	X(vfs_path_lookup) \
 	X(rw_verify_area) \
-	X(d_tmpfile)
-
+	X(d_tmpfile) \
+	X(d_instantiate) \
+	X(d_obtain_alias) \
+	X(d_splice_alias) \
+	X(ihold) \
+	X(clear_inode) \
+	X(clear_nlink) \
+	X(drop_nlink) \
+	X(inc_nlink) \
+	X(set_nlink) \
+	X(inode_init_once) \
+	X(unlock_new_inode) \
+	X(iget5_locked) \
+	X(ilookup5) \
+	X(init_special_inode) \
+	X(inode_set_flags) \
+	X(inode_init_owner) \
+	X(setattr_prepare) \
+	X(touch_atime) \
+	X(sync_filesystem) \
+	X(vfs_fsync) \
+	X(truncate_inode_pages_final) \
+	X(__insert_inode_hash) \
+	X(capable_wrt_inode_uidgid) \
+	X(current_umask) \
+	X(d_add) \
+	X(d_make_root) \
+	X(d_path) \
+	X(generic_file_splice_read) \
+	X(generic_read_dir) \
+	X(in_group_p) \
+	X(vfs_getattr_nosec)
 #define VNS_OVL_VFS_COMPAT_LIST_BF(X)
 #endif /* OLD */
 
@@ -848,6 +1043,41 @@ VNS_OVL_VFS_COMPAT_LIST_BF(VNS_OVL_VFSC_DECLARE)
  */
 #define down_write_killable (*vns_ovl_vfsc_down_write_killable)
 #define d_invalidate (*vns_ovl_vfsc_d_invalidate)
+#define finish_open (*vns_ovl_vfsc_finish_open)
+
+/*
+ * kmem_cache_alloc_lru 在 6.12 上是宏（见 VNS_OVL_VFSC_KMLRU_NO_PROF_ENTRY），
+ * 只有 6.0~6.11 能直接用这个符号名。
+ */
+/* generic_encode_ino32_fh：6.9+ 走运行时指针（调用点是运行期比较）。 */
+/*
+ * capable_wrt_inode_uidgid：源码按 3 参数调用（idmap, inode, cap），
+ * MID/NEW 的内核也是 3 参数 —— 只有第一个参数类型随版本变
+ * （5.12~6.2 是 struct user_namespace *，6.3+ 是 struct mnt_idmap *）。
+ * typeof() 取当前内核的真实类型，所以对象式宏就够。
+ *
+ * 实测（Meizu 21 Pro / 6.1.25 的 boot.img 导出表）：这个符号**没有导出**，
+ * 而它是 lkm4ctr 在 6.1 上唯一缺的符号 —— issue #2 的根因。
+ * OLD 块原本有自引用宏（丢 idmap 后调真函数），对 5.10 正确（那边只要
+ * 2 参数），但 MID/NEW 一直没有重定向，所以是静态导入。
+ */
+#define capable_wrt_inode_uidgid (*vns_ovl_vfsc_capable_wrt_inode_uidgid)
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 9, 0)
+#define generic_encode_ino32_fh (*vns_ovl_vfsc_generic_encode_ino32_fh)
+#endif
+
+#if VNS_OVL_TIER_HAVE_D_MARK_TMPFILE
+#define d_mark_tmpfile (*vns_ovl_vfsc_d_mark_tmpfile)
+#endif
+#if VNS_OVL_HAVE_D_PARENT_INO
+#endif
+
+#if VNS_OVL_HAVE_KMEM_CACHE_ALLOC_LRU && \
+	LINUX_VERSION_CODE < KERNEL_VERSION(6, 12, 0)
+#define kmem_cache_alloc_lru (*vns_ovl_vfsc_kmem_cache_alloc_lru)
+#endif
+
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
 #define revert_creds (*vns_ovl_vfsc_revert_creds)
 #define override_creds (*vns_ovl_vfsc_override_creds)
@@ -890,6 +1120,35 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #if !VNS_OVL_HAVE_BACKING_FILE_RW
 #define vma_set_file (*vns_ovl_vfsc_vma_set_file)
 #endif
+
+/* [NEW-TIER] 6.6 / 6.12 上同样可能被裁的 VFS 辅助函数。
+* generic_read_dir 不在这里 —— 它在 readdir.c 里被取地址，
+* (*ptr) 不是编译期常量，用 compat.c 的同名转发函数。 */
+#define __insert_inode_hash (*vns_ovl_vfsc___insert_inode_hash)
+#define clear_inode (*vns_ovl_vfsc_clear_inode)
+#define clear_nlink (*vns_ovl_vfsc_clear_nlink)
+#define current_umask (*vns_ovl_vfsc_current_umask)
+#define d_instantiate (*vns_ovl_vfsc_d_instantiate)
+#define d_obtain_alias (*vns_ovl_vfsc_d_obtain_alias)
+#define d_splice_alias (*vns_ovl_vfsc_d_splice_alias)
+#define drop_nlink (*vns_ovl_vfsc_drop_nlink)
+#define generic_permission (*vns_ovl_vfsc_generic_permission)
+#define iget5_locked (*vns_ovl_vfsc_iget5_locked)
+#define ilookup5 (*vns_ovl_vfsc_ilookup5)
+#define in_group_p (*vns_ovl_vfsc_in_group_p)
+#define inc_nlink (*vns_ovl_vfsc_inc_nlink)
+#define init_special_inode (*vns_ovl_vfsc_init_special_inode)
+#define inode_init_once (*vns_ovl_vfsc_inode_init_once)
+#define inode_init_owner (*vns_ovl_vfsc_inode_init_owner)
+#define inode_set_flags (*vns_ovl_vfsc_inode_set_flags)
+#define notify_change (*vns_ovl_vfsc_notify_change)
+#define set_nlink (*vns_ovl_vfsc_set_nlink)
+#define setattr_prepare (*vns_ovl_vfsc_setattr_prepare)
+#define sync_filesystem (*vns_ovl_vfsc_sync_filesystem)
+#define touch_atime (*vns_ovl_vfsc_touch_atime)
+#define truncate_inode_pages_final (*vns_ovl_vfsc_truncate_inode_pages_final)
+#define unlock_new_inode (*vns_ovl_vfsc_unlock_new_inode)
+#define vfs_fsync (*vns_ovl_vfsc_vfs_fsync)
 
 #if !VNS_OVL_NEED_BACKING_FILE_FALLBACK
 #define backing_file_read_iter (*vns_ovl_vfsc_backing_file_read_iter)
@@ -942,6 +1201,19 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #define vfs_listxattr (*vns_ovl_vfsc_vfs_listxattr)
 #define get_cached_acl_rcu (*vns_ovl_vfsc_get_cached_acl_rcu)
 /* get_acl: not redirected (see header comment). */
+/*
+ * capable_wrt_inode_uidgid：源码按 3 参数调用（idmap, inode, cap），
+ * MID/NEW 的内核也是 3 参数 —— 只有第一个参数类型随版本变
+ * （5.12~6.2 是 struct user_namespace *，6.3+ 是 struct mnt_idmap *）。
+ * typeof() 取当前内核的真实类型，所以对象式宏就够。
+ *
+ * 实测（Meizu 21 Pro / 6.1.25 的 boot.img 导出表）：这个符号**没有导出**，
+ * 而它是 lkm4ctr 在 6.1 上唯一缺的符号 —— issue #2 的根因。
+ * OLD 块原本有自引用宏（丢 idmap 后调真函数），对 5.10 正确（那边只要
+ * 2 参数），但 MID/NEW 一直没有重定向，所以是静态导入。
+ */
+#define capable_wrt_inode_uidgid (*vns_ovl_vfsc_capable_wrt_inode_uidgid)
+
 #if VNS_OVL_TIER_HAVE_POSIX_ACL_CLONE
 #define posix_acl_clone (*vns_ovl_vfsc_posix_acl_clone)
 #endif
@@ -992,6 +1264,35 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #define security_file_ioctl (*vns_ovl_vfsc_security_file_ioctl)
 #define iterate_dir (*vns_ovl_vfsc_iterate_dir)
 #define vfs_setpos (*vns_ovl_vfsc_vfs_setpos)
+#define __insert_inode_hash (*vns_ovl_vfsc___insert_inode_hash)
+#define clear_inode (*vns_ovl_vfsc_clear_inode)
+#define clear_nlink (*vns_ovl_vfsc_clear_nlink)
+#define d_instantiate (*vns_ovl_vfsc_d_instantiate)
+#define d_obtain_alias (*vns_ovl_vfsc_d_obtain_alias)
+#define d_splice_alias (*vns_ovl_vfsc_d_splice_alias)
+#define drop_nlink (*vns_ovl_vfsc_drop_nlink)
+#define finish_open (*vns_ovl_vfsc_finish_open)
+#define generic_file_splice_read (*vns_ovl_vfsc_generic_file_splice_read)
+#define generic_permission (*vns_ovl_vfsc_generic_permission)
+#define iget5_locked (*vns_ovl_vfsc_iget5_locked)
+#define ihold (*vns_ovl_vfsc_ihold)
+#define ilookup5 (*vns_ovl_vfsc_ilookup5)
+#define in_group_p (*vns_ovl_vfsc_in_group_p)
+#define inc_nlink (*vns_ovl_vfsc_inc_nlink)
+#define init_special_inode (*vns_ovl_vfsc_init_special_inode)
+#define inode_init_once (*vns_ovl_vfsc_inode_init_once)
+#define inode_init_owner (*vns_ovl_vfsc_inode_init_owner)
+#define inode_set_flags (*vns_ovl_vfsc_inode_set_flags)
+#define notify_change (*vns_ovl_vfsc_notify_change)
+#define set_nlink (*vns_ovl_vfsc_set_nlink)
+#define setattr_prepare (*vns_ovl_vfsc_setattr_prepare)
+#define sync_filesystem (*vns_ovl_vfsc_sync_filesystem)
+#define touch_atime (*vns_ovl_vfsc_touch_atime)
+#define unlock_new_inode (*vns_ovl_vfsc_unlock_new_inode)
+#define vfs_fsync (*vns_ovl_vfsc_vfs_fsync)
+#define current_umask (*vns_ovl_vfsc_current_umask)
+#define __percpu_counter_init (*vns_ovl_vfsc___percpu_counter_init)
+#define percpu_counter_destroy (*vns_ovl_vfsc_percpu_counter_destroy)
 #define d_tmpfile (*vns_ovl_vfsc_d_tmpfile)
 #define errseq_check (*vns_ovl_vfsc_errseq_check)
 #define lookup_positive_unlocked (*vns_ovl_vfsc_lookup_positive_unlocked)
@@ -1004,6 +1305,9 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #endif /* MID */
 
 #if VNS_OVL_TIER_OLD
+/* generic_read_dir 不在这里 #define：readdir.c 里是
+ * .read = generic_read_dir（取地址），(*ptr) 不是编译期常量，
+ * 所以用 compat.c 里的同名转发函数。同 MID 层的处理。 */
 #define mount_nodev (*vns_ovl_vfsc_mount_nodev)
 #define prepare_creds (*vns_ovl_vfsc_prepare_creds)
 #define errseq_sample (*vns_ovl_vfsc_errseq_sample)
@@ -1045,15 +1349,19 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #define inode_owner_or_capable(idmap, inode) \
 	(*vns_ovl_vfsc_inode_owner_or_capable)((inode))
 /*
- * [BUILD-COMPAT] capable_wrt_inode_uidgid() is a plain, always
- * exported/linkable symbol on VNS_OVL_TIER_OLD (<5.12) -- it simply
- * doesn't take a `struct mnt_idmap *` yet (verified against
- * android.googlesource.com include/linux/capability.h). See the
- * setattr_prepare()/generic_permission() comment above for why a
- * self-referencing macro is safe here.
+ * [BUILD-COMPAT] capable_wrt_inode_uidgid() on VNS_OVL_TIER_OLD (<5.12)
+ * doesn't take a `struct mnt_idmap *` yet -- the source calls it with 3
+ * args, so the macro drops the idmap.
+ *
+ * It goes through the runtime pointer, NOT straight to the kernel function.
+ * The previous self-referencing form relied on the blue-paint rule to stop
+ * the recursion and emit a direct call -- which is a *static import*.
+ * Measured on the android12-5.10 build after MID/NEW were fixed: the symbol
+ * was still in nm -u, i.e. this tier would still fail on a kernel that trims
+ * it (Meizu 6.1.25 proves vendors do trim this one).
  */
 #define capable_wrt_inode_uidgid(idmap, inode, cap) \
-	capable_wrt_inode_uidgid((inode), (cap))
+	(*vns_ovl_vfsc_capable_wrt_inode_uidgid)((inode), (cap))
 #define exportfs_decode_fh (*vns_ovl_vfsc_exportfs_decode_fh)
 #define is_subdir (*vns_ovl_vfsc_is_subdir)
 #define vfs_getxattr(idmap, dentry, name, value, size) \
@@ -1109,7 +1417,6 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #define vfs_iocb_iter_write (*vns_ovl_vfsc_vfs_iocb_iter_write)
 #define vfs_iter_write (*vns_ovl_vfsc_vfs_iter_write)
 #define iter_file_splice_write (*vns_ovl_vfsc_iter_file_splice_write)
-#define vfs_fsync_range (*vns_ovl_vfsc_vfs_fsync_range)
 #define vfs_fallocate (*vns_ovl_vfsc_vfs_fallocate)
 #define dentry_open (*vns_ovl_vfsc_dentry_open)
 #define open_with_fake_path (*vns_ovl_vfsc_open_with_fake_path)
@@ -1146,11 +1453,11 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
  * this forwards straight to the real symbol.
  */
 #define setattr_prepare(idmap, dentry, attr) \
-	setattr_prepare((dentry), (attr))
+	(*vns_ovl_vfsc_setattr_prepare)((dentry), (attr))
 #define generic_permission(idmap, inode, mask) \
 	(*vns_ovl_vfsc_generic_permission)((inode), (mask))
 #define inode_init_owner(idmap, inode, dir, mode) \
-	inode_init_owner((inode), (dir), (mode))
+	(*vns_ovl_vfsc_inode_init_owner)((inode), (dir), (mode))
 #define security_file_ioctl (*vns_ovl_vfsc_security_file_ioctl)
 #define vfs_fadvise (*vns_ovl_vfsc_vfs_fadvise)
 #define vfs_ioctl (*vns_ovl_vfsc_vfs_ioctl)
@@ -1160,6 +1467,31 @@ static inline void vns_ovl_revert_creds_compat(const struct cred *revert_cred)
 #define vfs_path_lookup (*vns_ovl_vfsc_vfs_path_lookup)
 #define rw_verify_area (*vns_ovl_vfsc_rw_verify_area)
 #define d_tmpfile (*vns_ovl_vfsc_d_tmpfile)
+	/* [OLD-TIER] 5.10 上同样可能被裁的 VFS 辅助函数。
+	 * 这批都不涉及 idmap 参数（5.10 没有 idmapped mounts），
+	 * 直接指向运行时解析的指针即可。 */
+#define __insert_inode_hash (*vns_ovl_vfsc___insert_inode_hash)
+#define clear_inode (*vns_ovl_vfsc_clear_inode)
+#define clear_nlink (*vns_ovl_vfsc_clear_nlink)
+#define current_umask (*vns_ovl_vfsc_current_umask)
+#define d_instantiate (*vns_ovl_vfsc_d_instantiate)
+#define d_obtain_alias (*vns_ovl_vfsc_d_obtain_alias)
+#define d_splice_alias (*vns_ovl_vfsc_d_splice_alias)
+#define drop_nlink (*vns_ovl_vfsc_drop_nlink)
+#define generic_file_splice_read (*vns_ovl_vfsc_generic_file_splice_read)
+#define iget5_locked (*vns_ovl_vfsc_iget5_locked)
+#define ilookup5 (*vns_ovl_vfsc_ilookup5)
+#define in_group_p (*vns_ovl_vfsc_in_group_p)
+#define inc_nlink (*vns_ovl_vfsc_inc_nlink)
+#define init_special_inode (*vns_ovl_vfsc_init_special_inode)
+#define inode_init_once (*vns_ovl_vfsc_inode_init_once)
+#define inode_set_flags (*vns_ovl_vfsc_inode_set_flags)
+#define set_nlink (*vns_ovl_vfsc_set_nlink)
+#define sync_filesystem (*vns_ovl_vfsc_sync_filesystem)
+#define touch_atime (*vns_ovl_vfsc_touch_atime)
+#define truncate_inode_pages_final (*vns_ovl_vfsc_truncate_inode_pages_final)
+#define unlock_new_inode (*vns_ovl_vfsc_unlock_new_inode)
+#define vfs_fsync (*vns_ovl_vfsc_vfs_fsync)
 #endif /* OLD */
 
 /* ================================================================== */

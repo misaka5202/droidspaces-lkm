@@ -8,6 +8,7 @@
 #include <linux/uaccess.h>
 #include <linux/capability.h>
 #include <linux/sched/task.h>
+#include <linux/fs_context.h>
 #include <linux/sched/signal.h>
 #include <linux/pid.h>
 #include <linux/pid_namespace.h>
@@ -101,6 +102,9 @@ static const char * const vendor_kernel_copy_namespaces_names[] = {
 };
 static const char * const vendor_kernel_copy_creds_names[] = {
 	"copy_creds", NULL,
+};
+static const char * const vendor_kernel_mount_capable_names[] = {
+	"mount_capable", NULL,
 };
 
 #if defined(CONFIG_ARM64)
@@ -523,6 +527,79 @@ void vns_native___put_user_ns(struct user_namespace *ns)
 		real___put_user_ns(ns);
 }
 
+/*
+ * [MNT-USERNS] mount_capable() 补正。
+ *
+ * 真实内核 fs/super.c：
+ *
+ *   bool mount_capable(struct fs_context *fc)
+ *   {
+ *       if (!(fc->fs_type->fs_flags & FS_USERNS_MOUNT))
+ *           return capable(CAP_SYS_ADMIN);
+ *       return ns_capable(fc->user_ns, CAP_SYS_ADMIN);
+ *   }
+ *
+ * 而 alloc_fs_context()（fs/fs_context.c）里的
+ *
+ *   fc->user_ns = get_user_ns(fc->cred->user_ns);
+ *
+ * 在 CONFIG_USER_NS=n 下被编成 "= &init_user_ns"（get_user_ns() 的
+ * 该配置分支直接忽略参数），于是 fc->user_ns 永远是 init。tmpfs / proc /
+ * ramfs 都带 FS_USERNS_MOUNT，于是走到 ns_capable(init, CAP_SYS_ADMIN)，
+ * 而调用方的 cred 处在子 user namespace（level 1），cap_capable()
+ * 直接返回 -EPERM —— 表现为 userns 内 tmpfs/proc 挂载失败，而 bind
+ * mount（不新建 superblock，不经过 mount_capable）在同一环境里成功。
+ *
+ * 这里只在"内核自己算错"的那一种情况下补正：fc->user_ns 仍是 init，
+ * 但当前 cred 已经在子 userns 里。符合该条件时按调用方真实 userns
+ * 重新判定一次 capability；其他情况一律用内核原本的结论，不改行为。
+ */
+static bool (*real_mount_capable)(struct fs_context *fc);
+
+static bool vendor_kernel_hook_mount_capable(struct fs_context *fc)
+{
+	bool ret;
+
+	if (!real_mount_capable)
+		return false;
+
+	ret = real_mount_capable(fc);
+	if (ret)
+		return true;
+
+	/*
+	 * [SECURITY] 只补正"内核本来就会走 ns_capable()"的那一类文件系统。
+	 *
+	 * 真实 mount_capable() 分两种情况：
+	 *
+	 *   带 FS_USERNS_MOUNT  -> ns_capable(fc->user_ns, CAP_SYS_ADMIN)
+	 *   不带 FS_USERNS_MOUNT -> capable(CAP_SYS_ADMIN)   // 全局检查
+	 *
+	 * 前一种才是 CONFIG_USER_NS=n 把 fc->user_ns 钉死成 init 导致误判的
+	 * 场景。后一种是内核刻意禁止在 user namespace 里挂载（ext4、块设备
+	 * 文件系统等），绝不能改判成 ns_capable(cur) —— 那等于让容器内 root
+	 * 拿到挂载任意文件系统的能力，是实打实的提权。
+	 *
+	 * fc->user_ns 在 CONFIG_USER_NS=n 下恒为 init，无法用它区分这两种
+	 * 情况，所以必须显式检查 FS_USERNS_MOUNT。
+	 */
+	if (!fc || !fc->fs_type)
+		return false;
+	if (!(fc->fs_type->fs_flags & FS_USERNS_MOUNT))
+		return false;
+	if (fc->user_ns == vns_real_init_user_ns) {
+		struct user_namespace *cur = vns_current_user_ns();
+
+		if (cur && cur != vns_real_init_user_ns)
+			return ns_capable(cur, CAP_SYS_ADMIN);
+	}
+	return false;
+}
+
+static struct shadow_hook vendor_kernel_mount_capable_hook =
+	SHADOW_HOOK(vendor_kernel_mount_capable_names,
+		    vendor_kernel_hook_mount_capable, &real_mount_capable);
+
 static struct shadow_hook vendor_kernel_unshare_hook =
 	SHADOW_HOOK(vendor_kernel_unshare_names, vendor_kernel_hook_unshare, &real_sys_unshare);
 static struct shadow_hook vendor_kernel_setns_hook =
@@ -603,36 +680,40 @@ struct shadow_hook *vendor_kernel_core_hooks[] = {
 	&vendor_kernel_put_user_ns_hook,
 	&vendor_kernel_copy_namespaces_hook,
 	&vendor_kernel_copy_creds_hook,
+	&vendor_kernel_mount_capable_hook,
 	NULL,
 };
+
+/*
+ * [INLINE] 一个 hook 是否"就绪"。
+ *
+ * 原来这里只看 retprobe_installed：kprobe/ftrace 后端靠那个 retprobe 在重定向
+ * 期间持有模块引用。inline 后端不装 retprobe（见 shadow_hijack.c 的
+ * NO-RETPROBE 说明），卸载安全由"入口已恢复 + RCU 宽限期"保证，所以两种
+ * 任一成立都算就绪。
+ */
+static bool vk_hook_ready(const struct shadow_hook *h)
+{
+	return h->installed && (h->retprobe_installed || h->inline_active);
+}
 
 bool vendor_kernel_required_lifecycle_hooks_ready(void)
 {
 	bool native_userns = vns_native_userns_core_available();
-	bool clone_hooks = vendor_kernel_clone_hook.installed &&
-	       vendor_kernel_clone_hook.retprobe_installed &&
-	       vendor_kernel_clone3_hook.installed &&
-	       vendor_kernel_clone3_hook.retprobe_installed &&
-	       vendor_kernel_fork_hook.installed &&
-	       vendor_kernel_fork_hook.retprobe_installed &&
-	       vendor_kernel_vfork_hook.installed &&
-	       vendor_kernel_vfork_hook.retprobe_installed &&
-	       vendor_kernel_wake_up_new_task_hook.installed &&
-	       vendor_kernel_wake_up_new_task_hook.retprobe_installed &&
-	       vendor_kernel_copy_namespaces_hook.installed &&
-	       vendor_kernel_copy_namespaces_hook.retprobe_installed;
 
-	if (!clone_hooks)
+	if (!vk_hook_ready(&vendor_kernel_clone_hook) ||
+	    !vk_hook_ready(&vendor_kernel_clone3_hook) ||
+	    !vk_hook_ready(&vendor_kernel_fork_hook) ||
+	    !vk_hook_ready(&vendor_kernel_vfork_hook) ||
+	    !vk_hook_ready(&vendor_kernel_wake_up_new_task_hook) ||
+	    !vk_hook_ready(&vendor_kernel_copy_namespaces_hook))
 		return false;
+
 	if (native_userns)
-		return vendor_kernel_put_user_ns_hook.installed &&
-		       vendor_kernel_put_user_ns_hook.retprobe_installed;
-	return vendor_kernel_prepare_creds_hook.installed &&
-	       vendor_kernel_prepare_creds_hook.retprobe_installed &&
-	       vendor_kernel_prepare_kernel_cred_hook.installed &&
-	       vendor_kernel_prepare_kernel_cred_hook.retprobe_installed &&
-	       vendor_kernel_copy_creds_hook.installed &&
-	       vendor_kernel_copy_creds_hook.retprobe_installed &&
-	       vendor_kernel_put_cred_rcu_hook.installed &&
-	       vendor_kernel_put_cred_rcu_hook.retprobe_installed;
+		return vk_hook_ready(&vendor_kernel_put_user_ns_hook);
+
+	return vk_hook_ready(&vendor_kernel_prepare_creds_hook) &&
+	       vk_hook_ready(&vendor_kernel_prepare_kernel_cred_hook) &&
+	       vk_hook_ready(&vendor_kernel_copy_creds_hook) &&
+	       vk_hook_ready(&vendor_kernel_put_cred_rcu_hook);
 }

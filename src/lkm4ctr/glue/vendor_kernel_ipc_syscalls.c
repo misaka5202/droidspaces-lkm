@@ -102,8 +102,9 @@ int vns_ipc_default_init(void)
 	vns_ipc_pin_ref(&vns_default_ipc_ns, 0x40000000);
 
 	err = vns_mqueue_fs_init();
-	if (err)
+	if (err) {
 		return err;
+	}
 
 	if (!vns_setup_ipc_sysctls(&vns_default_ipc_ns)) {
 		err = -ENOMEM;
@@ -111,8 +112,9 @@ int vns_ipc_default_init(void)
 	}
 
 	err = vns_msg_init_ns(&vns_default_ipc_ns);
-	if (err)
+	if (err) {
 		goto fail_ipc_sysctls;
+	}
 
 	vns_sem_init_ns(&vns_default_ipc_ns);
 	vns_shm_init_ns(&vns_default_ipc_ns);

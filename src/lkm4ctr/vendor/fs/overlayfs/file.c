@@ -65,6 +65,14 @@
 #endif
 #include "overlayfs.h"
 
+/* [TRIM-COMPAT] VFS helpers this file calls may be trimmed from the
+ * module symbol table on production GKI. The compat header declares
+ * them as runtime pointers and #defines the bare names, so every call
+ * site below goes through the resolved address instead of a static
+ * import. Included after the kernel headers so typeof() sees the real
+ * declarations. */
+#include "../../../glue/vendor_kernel_ovl_vfs_compat.h"
+
 #if VNS_OVL_NEED_BACKING_FILE_FALLBACK
 struct ovl_aio_req {
 	struct kiocb iocb;

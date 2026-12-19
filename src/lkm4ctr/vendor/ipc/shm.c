@@ -293,7 +293,7 @@ void shm_exit_ns(struct ipc_namespace *ns)
 {
 	free_ipcs(ns, &shm_ids(ns), do_shm_rmid);
 	idr_destroy(&ns->ids[IPC_SHM_IDS].ipcs_idr);
-	rhashtable_destroy(&ns->ids[IPC_SHM_IDS].key_ht);
+	ipc_keylist_clear(&ns->ids[IPC_SHM_IDS]);
 }
 
 #ifndef MODULE

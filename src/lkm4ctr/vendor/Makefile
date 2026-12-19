@@ -13,12 +13,28 @@
 
 ifneq ($(KERNELRELEASE),)
 
+# 两个变体，由 VNS_LITE 选：
+#   VNS_LITE=0（默认）  lkm4ctr.ko      带 vendored overlayfs
+#   VNS_LITE=1          lkm4ctr_lite.ko 不带 overlayfs，给裁剪了 VFS 导出表的
+#                                       厂商内核用（至少保住命名空间/IPC）
+#
+# 必须是两个独立的 KBUILD_MODNAME，不能只改文件名 —— 模块名来自
+# KBUILD_MODNAME，同名会导致第二次 insmod 报 EEXIST。
+ifeq ($(VNS_LITE),1)
+obj-$(CONFIG_LKM4CTR) += lkm4ctr_lite.o
+ifeq ($(CONFIG_LKM4CTR),)
+obj-m += lkm4ctr_lite.o
+endif
+ccflags-y += -DVNS_NO_OVERLAYFS
+else
 obj-$(CONFIG_LKM4CTR) += lkm4ctr.o
 ifeq ($(CONFIG_LKM4CTR),)
 obj-m += lkm4ctr.o
 endif
+endif
 
-lkm4ctr-objs := \
+LKM4CTR_BASE_OBJS := \
+	../glue/vendor_kernel_trim_symbols.o \
 	../glue/lkm4ctr_main.o \
 	../glue/lkm4ctr_log.o \
 	../glue/lkm4ctr_diagfs.o \
@@ -26,6 +42,19 @@ lkm4ctr-objs := \
 	../glue/helper.sh.o \
 	../glue/readme.txt.o \
 	../glue/shadow_hijack.o \
+	../glue/shadow_inline.o \
+	../glue/vendor_hook_stubs.o \
+	../glue/hk/hk.o \
+	../glue/hk/hk_patch.o \
+	../glue/hk/hk_inline.o \
+	../glue/hk/hk_ptr.o \
+	../glue/hk/hk_ksym.o \
+	../glue/hk/hk_cfi.o \
+	../glue/hk/hk_redir.o \
+	../glue/hk/hk_kprobe.o \
+	../glue/hk/hk_kretprobe.o \
+	../glue/hk/hk_sighook.o \
+	../glue/hk/hk_flush.o \
 	kernel/utsname.o \
 	kernel/nsproxy.o \
 	kernel/pid_namespace.o \
@@ -43,17 +72,6 @@ lkm4ctr-objs := \
 	../glue/vendor_kernel_ipc_compat.o \
 	../glue/vendor_kernel_ipc_callbacks.o \
 	fs/nsfs.o \
-	fs/overlayfs/super.o \
-	fs/overlayfs/namei.o \
-	fs/overlayfs/util.o \
-	fs/overlayfs/inode.o \
-	fs/overlayfs/dir.o \
-	fs/overlayfs/readdir.o \
-	fs/overlayfs/copy_up.o \
-	fs/overlayfs/export.o \
-	fs/overlayfs/file.o \
-	fs/overlayfs/params.o \
-	fs/overlayfs/xattrs.o \
 	kernel/cgroup/namespace.o \
 	kernel/time/namespace.o \
 	../glue/vendor_kernel_module.o \
@@ -66,6 +84,31 @@ lkm4ctr-objs := \
 	../glue/vendor_kernel_ovl_vfs_compat.o \
 	../glue/vendor_kernel_diag.o \
 	../glue/vendor_kernel_compat.o
+
+# 只有 full 版才链接的部分
+#
+# 注意：vendor_kernel_overlay.o 必须在 BASE 里，不在这个列表。
+# 它虽然负责「把 vendored overlayfs 挂上去」，但 VNS_NO_OVERLAYFS 时正是它的
+# stub 分支提供 vns_overlay_init/exit/diag_snprintf —— 抽走会让 lite 版报
+# "Unknown symbol vns_overlay_init"（真机实测过）。
+LKM4CTR_OVL_OBJS := \
+	fs/overlayfs/super.o \
+	fs/overlayfs/namei.o \
+	fs/overlayfs/util.o \
+	fs/overlayfs/inode.o \
+	fs/overlayfs/dir.o \
+	fs/overlayfs/readdir.o \
+	fs/overlayfs/copy_up.o \
+	fs/overlayfs/export.o \
+	fs/overlayfs/file.o \
+	fs/overlayfs/params.o \
+	fs/overlayfs/xattrs.o
+
+ifeq ($(VNS_LITE),1)
+lkm4ctr_lite-objs := $(LKM4CTR_BASE_OBJS)
+else
+lkm4ctr-objs := $(LKM4CTR_BASE_OBJS) $(LKM4CTR_OVL_OBJS)
+endif
 
 OBJECT_FILES_NON_STANDARD_kernel/pid_namespace.o := y
 
