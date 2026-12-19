@@ -75,6 +75,8 @@ __rcu_read_unlock
 __seq_open_private
 __seq_puts
 __stack_chk_fail
+__symbol_get
+__symbol_put
 __task_pid_nr_ns
 __tracepoint_mmap_lock_acquire_returned
 __tracepoint_mmap_lock_released
