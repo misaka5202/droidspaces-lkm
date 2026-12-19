@@ -334,6 +334,13 @@ jobs:
             echo "::error::ABI 探针结果不一致 / the ABI probe reported a mismatch"
             exit 1
           fi
+          # 静态回退表也必须与编译期偏移一致（缺项可以，错值不行）。
+          # The static fallback table must match too (missing is fine, wrong is not).
+          if grep -q 'ABI-FALLBACK summary' abi-coverage.txt &&
+             ! grep -qE 'ABI-FALLBACK summary checked=[1-9][0-9]* match=[1-9][0-9]* mismatch=0' abi-coverage.txt; then
+            echo "::error::静态回退表与编译期偏移不一致 / the fallback table drifted"
+            exit 1
+          fi
 
       - name: Upload console log
         if: always()

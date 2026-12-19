@@ -18,6 +18,7 @@
 #include <linux/vmalloc.h>
 
 #include "btf.h"
+#include "fallback.h"
 
 #define ABI_BTF_PATH	"/sys/kernel/btf/vmlinux"
 #define ABI_BTF_LIMIT	(64 * 1024 * 1024)
@@ -74,7 +75,7 @@ static const struct abi_check abi_checks[] = {
 
 /* ipc_namespace has no public header; BTF is the only source for it. */
 static const char *const ipc_fields[] = {
-	"sem_ids", "msg_ids", "shm_ids", "user_ns", "ns",
+	"ids", "user_ns", "ns",
 };
 
 static int abi_read_btf(void **bufp, size_t *sizep)
@@ -145,13 +146,13 @@ static int __init abi_probe_init(void)
 	err = abi_read_btf(&blob, &size);
 	if (err) {
 		pr_info("ABI-BTF btf=absent err=%d\n", err);
-		return 0;
+		goto fallback;
 	}
 	err = ds_abi_btf_load(blob, size);
 	if (err) {
 		pr_info("ABI-BTF btf=invalid err=%d\n", err);
 		kvfree(blob);
-		return 0;
+		goto fallback;
 	}
 	pr_info("ABI-BTF btf=present types=%u bytes=%zu\n",
 		ds_abi_btf_type_count(), size);
@@ -199,6 +200,33 @@ static int __init abi_probe_init(void)
 		ARRAY_SIZE(abi_checks), match, mismatch, missing);
 	ds_abi_btf_release();
 	kvfree(blob);
+
+fallback:
+	/*
+	 * The static table is what a kernel without BTF would use, so check it
+	 * against the same compile-time offsets on every boot.
+	 */
+	match = mismatch = missing = 0;
+	for (i = 0; i < ARRAY_SIZE(abi_checks); i++) {
+		const struct abi_check *c = &abi_checks[i];
+		bool found;
+		u32 off = ds_abi_fallback_offset(c->strct, c->field, &found);
+
+		if (!found) {
+			missing++;
+			continue;
+		}
+		if (off == c->offset_bits) {
+			match++;
+			continue;
+		}
+		mismatch++;
+		pr_info("ABI-FALLBACK struct=%s field=%s offset=%u expected=%u match=no\n",
+			c->strct, c->field, off, c->offset_bits);
+	}
+	if (match || mismatch)
+		pr_info("ABI-FALLBACK summary checked=%zu match=%d mismatch=%d missing=%d\n",
+			ARRAY_SIZE(abi_checks), match, mismatch, missing);
 	return 0;
 }
 
