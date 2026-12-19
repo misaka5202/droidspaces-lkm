@@ -2,23 +2,20 @@
 
 [English](KMI-COVERAGE.md) | **简体中文**
 
-**8 个模块 × 7 个 KMI = 56/56，全部齐全。**
+**5 个模块 × 7 个 KMI = 35/35，全部齐全。**
 
 | 模块 | 12-5.10 | 13-5.10 | 13-5.15 | 14-5.15 | 14-6.1 | 15-6.6 | 16-6.12 |
 |------|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | `lkm4ctr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `devtmpfs_lkm` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `droidspaces_core`（`devtmpfs`、`ip6nat`、`pids`、`cpu`、`uart_guard`） | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `macvlan` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ip6table_nat` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `vkms` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `droid_lkm_cg` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `uart_guard` (in `droid_lkm_cg`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `mali_nsfix` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 下载全 KMI 合并包 `droidspaces-lkm-arm64-<version>.zip`（开机按 `osrelease` 自动选）；
 `vkms` 单独发布为 `droidspaces-lkm-vkms-arm64-<version>.zip`。
 
-> **不要只看 CI job 状态。** 从 v0.1.20 起，九个模块缺任何一个构建都会失败，
+> **不要只看 CI job 状态。** 从 v0.1.20 起，必需模块缺任何一个构建都会失败，
 > 但在此之前，残缺的构建也可能是绿的。权威的检查方式是看产物列表 —— 见
 > [判断覆盖度的方法](#判断覆盖度的方法)。
 
@@ -32,10 +29,7 @@
 | `vkms` | `drivers/gpu/drm/vkms/` + `DRIVER_RENDER` 补丁 + 裁掉 CRC/DEBUG_FS 依赖 |
 | `macvlan` | `drivers/net/macvlan.c` |
 | `lkm4ctr` | 上游仓库（已自带版本适配） |
-| `devtmpfs_lkm` | 本仓库实现 |
-| `ip6table_nat` | 本仓库实现（含 5.10/5.15/6.1+ 三套签名分支） |
-| `droid_lkm_pids` / `droid_lkm_cpu` | `src/cgrouplimits/`（含共用布局探测 `common.c`） |
-| `uart_guard` | `src/cgrouplimits/uart_guard.c`（kprobe，不依赖内核版本差异） |
+| `droidspaces_core` | `src/core/` + `src/cgrouplimits/`（pids + cpu + uart_guard）+ `src/devtmpfs_lkm/` + `src/net_ip6nat/`（含 5.10/5.15/6.1+ 三套签名分支）+ `src/hk/` |
 | `mali_nsfix` | `src/mali_nsfix/`（kprobe，不依赖内核版本差异；仅 Mali 平台自动加载；装钩子前自校验 `struct module` 布局） |
 | `vkms` | 内核树源码 + 补丁；**默认不加载**，需在模块目录放 `enable_vkms` |
 
@@ -131,8 +125,10 @@ unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]
 `.github/workflows/qemu.yml` 会在 QEMU 里启动某个 KMI 的模块：从 DDK 的
 `vmlinux` 取出可启动的 `Image`，由一个 freestanding init 逐个加载模块，并记录
 `kprobe-coverage.txt`（哪些 hook 目标能用 kprobe 挂、哪些在黑名单里、哪些必须走
-inline 路线）。核心模块集在每个 KMI 上都要求加载成功；`ip6table_nat`、
-`uart_guard`、`vkms`、`mali_nsfix` 依赖内核配置或厂商符号，只作记录。
+inline 路线）。核心模块集（`lkm4ctr`、`droidspaces_core`、`macvlan`）在每个 KMI 上都要求加载
+成功；`vkms`、`mali_nsfix` 依赖内核配置或厂商符号，只作记录。`droidspaces_core`
+内部的组件（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`）各自独立降级，
+所以模块加载成功不代表每个组件都初始化成功。
 
 ## 真机验证记录
 
@@ -168,7 +164,7 @@ py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko 
 ```
 
 - `vermagic` 是 `.modinfo` 里的 NUL 结尾字符串，原地覆盖。字段长度由构建决定，比原串更长的
-  目标串会被拒绝。`devtmpfs_lkm-android14-6.1.ko` 实测字段 56 字节
+  目标串会被拒绝。2026 年实测 `6.1` 构建（`devtmpfs_lkm-android14-6.1.ko`）字段 56 字节
   （`6.1.166-dirty SMP preempt mod_unload modversions aarch64`），5.15 串（80 字节）与
   5.10 串（57 字节）都放不进去。要按最长的目标串规划构建。
 - 目标串必须与目标内核的 vermagic 逐字节一致，包括 `modversions` 记号：去掉 `__versions`
@@ -181,9 +177,9 @@ py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko 
   `dd conv=notrunc` 直接改串（字段有 NUL 填充，短串安全）。
 - `--selftest` 在内存里构造合成 ELF 并检查 14 项不变量，不需要内核。
 
-## 每个 KMI 一个二进制，加一张兜底表
+## 每个 KMI 独立构建，加一张兜底表
 
-每个 KMI 只发布**一个** `droidspaces_core.ko`（模块 zip 按内核 release 选择），同一份源码树构建所有 KMI。代码要遍历的结构
+每个 KMI 发布自己的一组模块（模块 zip 按内核 release 选择），同一份源码树构建所有 KMI。代码要遍历的结构
 （`task_struct`、`signal_struct`、`pid`、`mm_struct` ……）在不同 KMI 间并不相同，所以 `ds_abi` 在加载期解析：
 
 - **优先 BTF。** `/sys/kernel/btf/vmlinux` 可读时，按名字从 BTF 读取偏移、大小与成员类型。布局与构建树不一致的内核也能处理，不需要重新构建。

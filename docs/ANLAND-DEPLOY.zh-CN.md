@@ -97,22 +97,20 @@ Android 侧
 └── /run/display.sock        anland socket（5.x 才有）
 ```
 
-### 3.1 droidspaces-lkm 的 8 个模块
+### 3.1 droidspaces-lkm 的 5 个模块
 
 | 模块 | 作用 | 补齐的 CONFIG |
 |---|---|---|
 | `lkm4ctr.ko` | 命名空间核心 | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
-| `devtmpfs_lkm.ko` | 注册 devtmpfs 文件系统 | `DEVTMPFS` |
+| `droidspaces_core.ko` | 共享核心：`devtmpfs`、IPv6 NAT（`ip6nat`）、pids/CPU 限额仿真（`pids` / `cpu`）、tty 属性保护（`uart_guard`） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） |
 | `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` |
-| `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） |
-| `droid_lkm_pids.ko` | 仿真 pids 控制器 | `CGROUP_PIDS` |
-| `droid_lkm_cpu.ko` | 时间片 CPU 配额 | `CFS_BANDWIDTH` |
-| `uart_guard.ko` | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） |
+| `mali_nsfix.ko` | 修复 `mali_kbase` 在 PID 命名空间里的 PID 查找 | 无（补驱动的一处假设） |
 
-后三个是较新版本才有的：`droid_lkm_pids` / `droid_lkm_cpu` 让 `--pids-limit` 和
-`--cpus` 可用；`uart_guard` 防的是厂商内核在 `uart_get_info` / `console_show`
-里对 `port->mutex` 的处理缺陷（实测读 `/sys/class/tty/*/console` 会把设备打挂）。
+`pids` / `cpu` 组件让 `--pids-limit` 和 `--cpus` 可用；`uart_guard` 防的是厂商内核在
+`uart_get_info` / `console_show` 里对 `port->mutex` 的处理缺陷（实测读
+`/sys/class/tty/*/console` 会把设备打挂）。`droidspaces_core` 内每个组件独立初始化，
+单个失败只记日志并跳过，不会拖垮其余组件。
 
 ---
 
@@ -145,13 +143,9 @@ getprop ro.board.first_api_level    # 出厂 API level，OTA 不会改它
 
 ```
 [OK]   lkm4ctr  (lkm4ctr-android14-6.1.ko)
-[OK]   devtmpfs_lkm  (devtmpfs_lkm-android14-6.1.ko) devtmpfs_probe=2
-[OK]   ip6table_nat  (ip6table_nat-android14-6.1.ko)
+[OK]   droidspaces_core  (droidspaces_core-android14-6.1.ko) devtmpfs_probe=2
 [OK]   macvlan  (macvlan-android14-6.1.ko)
 [OK]   vkms  (vkms-android14-6.1.ko)
-[OK]   droid_lkm_pids  (droid_lkm_pids-android14-6.1.ko)
-[OK]   droid_lkm_cpu  (droid_lkm_cpu-android14-6.1.ko)
-[OK]   uart_guard  (uart_guard-android14-6.1.ko)
 [OK] PID namespace
 [OK] IPC namespace
 [OK] devtmpfs
@@ -687,8 +681,8 @@ Wayland 平台 EGL 需要 `MESA_LOADER_DRIVER_OVERRIDE=swrast`，
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| CPU limit (`--cpus`) | ✅ | 由 `droid_lkm_cpu.ko` 仿真（时间片 + SIGSTOP/SIGCONT），不再需要 `CONFIG_CFS_BANDWIDTH` |
-| Process limit (`--pids-limit`) | ✅ | 由 `droid_lkm_pids.ko` 仿真，不再需要 `CONFIG_CGROUP_PIDS` |
+| CPU limit (`--cpus`) | ✅ | 由 `droidspaces_core.ko` 的 `cpu` 组件仿真（时间片 + SIGSTOP/SIGCONT），不再需要 `CONFIG_CFS_BANDWIDTH` |
+| Process limit (`--pids-limit`) | ✅ | 由 `droidspaces_core.ko` 的 `pids` 组件仿真，不再需要 `CONFIG_CGROUP_PIDS` |
 | Sandboxing (`--allow-sandboxing`) | ❌ | 需 `CONFIG_USER_NS` 核心路径 |
 | GPU 加速收益 | ⚠️ | MobileGL 通路可用，但瓶颈在 anland 合成 |
 | 音频 | 未验证 | anland 有音频通道，未测试 |
@@ -699,8 +693,8 @@ Wayland 平台 EGL 需要 `MESA_LOADER_DRIVER_OVERRIDE=swrast`，
 > **`--pids-limit` / `--cpus` 的附加条件**：两项仿真的 cftype 挂在 cgroup v2
 > 上，容器必须**同时设 `--memory`**（它才会创建独立的 cgroup），否则限额不生效。
 >
-> 早期文档把这两项标成 ❌「需内核重新编译」，那是 `droid_lkm_pids` /
-> `droid_lkm_cpu` 出现之前的情况，已经不成立了。
+> 早期文档把这两项标成 ❌「需内核重新编译」，那是 `droidspaces_core` 的
+> `pids` / `cpu` 组件出现之前的情况，已经不成立了。
 
 ### 11.1 容器内 tmpfs 的 setfacl / setcap（issue #6）
 

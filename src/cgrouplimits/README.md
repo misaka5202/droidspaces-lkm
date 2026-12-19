@@ -8,8 +8,8 @@ built with `CONFIG_CFS_BANDWIDTH=n` and `CONFIG_CGROUP_PIDS=n`.
 Verified on OPPO Find X7 (MT6989, `6.1.157-android14-11`, KMI `android14-6.1`).
 
 ```
-droid_lkm_pids.ko   ported from Plan B of ai-luo2006/droidspaces-6.12-pmb110
-droid_lkm_cpu.ko    time-slice throttling, original implementation
+droidspaces_core.ko  pids component: ported from Plan B of ai-luo2006/droidspaces-6.12-pmb110
+                     cpu component: time-slice throttling, original implementation
 ```
 
 ---
@@ -156,39 +156,43 @@ ps inside container shows T (stopped)    <- processes actually frozen
 
 ## Loading
 
+Both are components of `droidspaces_core.ko`. Load it with the devtmpfs and
+IPv6 NAT components skipped to exercise the limits in isolation:
+
 ```bash
-su -c 'insmod /data/local/tmp/droid_lkm_pids.ko'
-su -c 'insmod /data/local/tmp/droid_lkm_cpu.ko'
+su -c 'insmod /data/local/tmp/droidspaces_core.ko devtmpfs_probe=2 component_blacklist=devtmpfs,ip6nat'
 
 # unload (stop containers first)
-su -c 'rmmod droid_lkm_cpu; rmmod droid_lkm_pids'
+su -c 'rmmod droidspaces_core'
 ```
 
-Load order is irrelevant. Both modules must be present when Droidspaces creates
-a container; otherwise the limit write fails and is skipped, and the container
-must be restarted to retry.
+Load order is irrelevant. The module must be loaded when Droidspaces creates a
+container; otherwise the limit write fails and is skipped, and the container
+must be restarted to retry. Skip `pids` or `cpu` individually by adding the name
+to `component_blacklist`, or by creating `disable_pids` / `disable_cpu` in the
+module directory and letting `service.sh` pass it.
 
 ---
 
 ## Building
 
-```bash
-# WSL, kernel tree at ~/zram/common (6.1.157)
-bash /mnt/c/nomount/wsl/build_pids.sh
-bash /mnt/c/nomount/wsl/build_cpu.sh
-```
-
-Requirements: clang 20, a configured kernel tree with `out/`, and KallRecon
-from `net_ip6nat/kr/` copied into this directory.
+`scripts/build_modules.sh <KMI> <KDIR> <WORKSPACE> <OUT>` stages `src/core/`,
+`src/cgrouplimits/`, `src/devtmpfs_lkm/`, `src/net_ip6nat/` and `src/hk/` into
+one directory and builds `droidspaces_core-<KMI>.ko`.
 
 ## Files
 
 ```
 src/cgrouplimits/
-├── Makefile
 ├── pids_mod.c          pids emulation (6.12 Plan B port, plus "cpu" in visibility layer)
 ├── cpu_mod.c           cpu.max time-slice throttling
-└── kr/                 KallRecon (copied from net_ip6nat/kr)
+├── uart_guard.c        tty attribute read guard component
+└── common.c/.h         shared cgroup layout validation and hk init glue
+
+src/core/
+├── Makefile            droidspaces_core build definition
+├── core_main.c         component table entry
+└── component.c/.h      component lifecycle and component_blacklist
 ```
 
 ## Shared code (`common.c`)

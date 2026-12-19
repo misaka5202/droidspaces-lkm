@@ -8,8 +8,8 @@
 #   拿 6.1 的副本去编 5.10 必然缺字段。DDK 的 kdir 是完整内核源码树,
 #   直接用它 drivers/ 下的源码, 天然匹配该版本。
 #
-#   devtmpfs_lkm / ip6table_nat 是我们自己的实现(内核里没有可对应的独立
-#   驱动), 跨版本失败可以接受, 记 warning 继续。
+#   droidspaces_core / ip6table_nat / devtmpfs_lkm / cgroup 组件是我们自己的
+#   实现(内核里没有可对应的独立驱动), 跨版本失败可以接受, 记 warning 继续。
 #
 # 用法: build_modules.sh <KMI> <KDIR> <WORKSPACE> <OUT>
 set -uo pipefail
@@ -271,74 +271,42 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4) devtmpfs_lkm / ip6table_nat —— 仓库内实现
+# 4) droidspaces_core —— 仓库内组件合并成一个模块
+#
+# 一次装载、一份 hk 引擎、一个 vermagic。组件表：
+#   pids / cpu / uart_guard / devtmpfs / ip6nat
+# 每个组件独立 init，失败只降级；component_blacklist=pids,cpu 可在装载时
+# 跳过指定组件。源码平铺到 stage 目录：kbuild 的 M= 只认模块目录内的对象，
+# 头文件里的 -include 也依赖它们与 .c 同目录。
 # ---------------------------------------------------------------------------
-for m in devtmpfs net_ip6nat; do
-    case "$m" in
-        devtmpfs)   SRC="$WS/src/devtmpfs_lkm" ;;
-        net_ip6nat) SRC="$WS/src/net_ip6nat" ;;
-    esac
-    [ -f "$SRC/Makefile" ] || continue
-    log "=== $m @ $KMI ==="
-    find "$SRC" -name '*.o' -delete 2>/dev/null || true
-    find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
-    stage_common "$SRC"
-    if make -C "$KDIR" M="$SRC" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-        case "$m" in
-            devtmpfs)   cp "$SRC"/devtmpfs_lkm.ko "$OUT/devtmpfs_lkm-$KMI.ko" ;;
-            net_ip6nat) cp "$SRC"/ip6table_nat.ko "$OUT/ip6table_nat-$KMI.ko" ;;
-        esac
-        log "  [OK]"
-    else
-        warn "$m @ $KMI"
-    fi
-    find "$SRC" -name '*.o' -delete 2>/dev/null || true
-    find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
+log "=== droidspaces_core @ $KMI ==="
+DST=/tmp/mod-core
+rm -rf "$DST"; mkdir -p "$DST"
+for d in core cgrouplimits devtmpfs_lkm net_ip6nat; do
+    for f in "$WS/src/$d"/*.c "$WS/src/$d"/*.h; do
+        [ -f "$f" ] && cp "$f" "$DST/"
+    done
 done
-
-# ---------------------------------------------------------------------------
-# 5) droid_lkm_cg —— cgroup limits 仿真（pids + cpu 合并）
-#
-# 模块在运行时解析符号并 kprobe，不依赖编译期 config；但布局自校验是按
-# CGROUP_SUBSYS_COUNT 算偏移的，各 KMI 的控制器数量不同，所以每个 KMI
-# 都要单独编、单独验。
-#
-# pids 与 cpu 合并成一个模块（MODULE=merged）：一份 hk 引擎、一次装载、
-# 一份 vermagic；两个控制器作为组件各自 init，一个失败只降级另一个。
-# component_blacklist=pids,cpu 可在装载时跳过指定组件。
-# ---------------------------------------------------------------------------
-SRC="$WS/src/cgrouplimits"
-if [ -f "$SRC/Makefile" ]; then
-    log "=== droid_lkm_cg @ $KMI ==="
-    find "$SRC" -name '*.o' -delete 2>/dev/null || true
-    stage_common "$SRC"
-    find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
-    find "$SRC" -name '*.ko' -delete 2>/dev/null || true
-    find "$SRC" -name '*.mod' -delete 2>/dev/null || true
-    rm -f "$SRC"/modules.order "$SRC"/Module.symvers 2>/dev/null || true
-    if make -C "$KDIR" M="$SRC" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-        if [ -f "$SRC/droid_lkm_cg.ko" ]; then
-            cp "$SRC/droid_lkm_cg.ko" "$OUT/droid_lkm_cg-$KMI.ko"
-            # 符号类型自检：防止"函数指针变量被误声明成函数"这类
-            # 符号名对得上、运行时语义全错的问题流出去
-            if ! reloc_audit "$OUT/droid_lkm_cg-$KMI.ko"; then
-                warn "$(printf "$B_DLM_AUDIT" "cg" "$KMI")"
-                rm -f "$OUT/droid_lkm_cg-$KMI.ko"
-            else
-                log "  [OK]"
-            fi
+cp "$WS/src/core/Makefile" "$DST/Makefile"
+cp -r "$WS/src/hk" "$DST/hk"
+if make -C "$KDIR" M="$DST" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
+    if [ -f "$DST/droidspaces_core.ko" ]; then
+        cp "$DST/droidspaces_core.ko" "$OUT/droidspaces_core-$KMI.ko"
+        # 符号类型自检：防止"函数指针变量被误声明成函数"这类
+        # 符号名对得上、运行时语义全错的问题流出去
+        if ! reloc_audit "$OUT/droidspaces_core-$KMI.ko"; then
+            warn "$(printf "$B_DLM_AUDIT" "droidspaces_core" "$KMI")"
+            rm -f "$OUT/droidspaces_core-$KMI.ko"
         else
-            warn "$(printf "$B_DLM_NOPROD" "cg" "$KMI")"
+            log "  [OK]"
         fi
     else
-        warn "droid_lkm_cg @ $KMI"
+        warn "$(printf "$B_DLM_NOPROD" "droidspaces_core" "$KMI")"
     fi
-    find "$SRC" -name '*.o' -delete 2>/dev/null || true
-    find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
-    find "$SRC" -name '*.ko' -delete 2>/dev/null || true
-    find "$SRC" -name '*.mod' -delete 2>/dev/null || true
-    rm -f "$SRC"/modules.order "$SRC"/Module.symvers 2>/dev/null || true
+else
+    warn "droidspaces_core @ $KMI"
 fi
+rm -rf "$DST"
 
 # ---------------------------------------------------------------------------
 # mali_nsfix —— 让 Mali kbase 驱动在 PID namespace 里可用
@@ -464,7 +432,7 @@ strip_products
 #       mqueue / diagfs 用。6.12 厂商内核裁掉（issue #3 / #4）。
 #       -> 三层清单都列 + 同名转发函数
 #   cgroup_add_dfl_cftypes
-#       合并后的 droid_lkm_cg（pids / cpu 组件）用。原来直接调用，6.12 上未导出
+#       合并后的 droidspaces_core（pids / cpu 组件）用。原来直接调用，6.12 上未导出
 #       （issue #3 / #4）-> 改走 cpu_ksym() / kallrecon_klp()
 #   __dev_forward_skb / dev_forward_skb / dev_mc_add_excl / dev_uc_add_excl
 #   eth_header_cache / eth_header_cache_update
@@ -564,7 +532,7 @@ fi
 # 不返回非 0: 部分模块失败不应中断整条矩阵, 其余 KMI 还应继续产出。
 
   # ---------------------------------------------------------------------
-  # 产物完整性：8 个模块一个都不能少
+  # 产物完整性：核心模块一个都不能少
   #
   # 教训：v0.1.18 里我加的 reloc_audit 因为定义在调用点之后而「永远失败」，
   # 失败分支是「删产物 + continue」，构建照样绿 —— 结果所有 KMI 的 pids/cpu
@@ -573,7 +541,7 @@ fi
   # 所以这里明确点名缺失项并返回非 0：宁可这一格红，也不要发出残缺的包。
   # ---------------------------------------------------------------------
   missing=""
-  for want in lkm4ctr devtmpfs_lkm ip6table_nat macvlan vkms droid_lkm_cg; do
+  for want in lkm4ctr droidspaces_core macvlan vkms; do
       [ -f "$OUT/$want-$KMI.ko" ] || missing="$missing $want"
   done
   if [ -n "$missing" ]; then

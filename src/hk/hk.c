@@ -22,6 +22,7 @@
 
 static struct hk_cfg g_cfg;
 static bool g_exiting;
+static bool g_inited;
 
 /*
  * install-time addresses: service.sh reads /proc/kallsyms as root and passes
@@ -357,7 +358,7 @@ int hk_init(const struct hk_cfg *cfg)
 	 */
 	if (!cfg)
 		return -EINVAL;
-	if (g_cfg.resolve && !g_exiting)
+	if (g_inited && !g_exiting)
 		return -EALREADY;
 
 	g_cfg = *cfg;
@@ -368,6 +369,7 @@ int hk_init(const struct hk_cfg *cfg)
 	 * inside stop_machine would walk kallsyms from an atomic context
 	 */
 	hk_patch_init();
+	g_inited = true;
 	pr_info("[lkmhook] init\n");
 	return 0;
 }
@@ -449,6 +451,7 @@ void hk_exit(void)
 	 * initialize again instead of -EALREADY
 	 */
 	g_exiting = true;
+	g_inited = false;
 	hk_sighook_exit();
 	hk_kprobe_exit();
 	hk_kretprobe_exit();

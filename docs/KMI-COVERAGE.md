@@ -2,24 +2,21 @@
 
 **English** | [简体中文](KMI-COVERAGE.zh-CN.md)
 
-**8 modules × 7 KMIs = 56/56, all present.**
+**5 modules × 7 KMIs = 35/35, all present.**
 
 | Module | 12-5.10 | 13-5.10 | 13-5.15 | 14-5.15 | 14-6.1 | 15-6.6 | 16-6.12 |
 |------|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | `lkm4ctr` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `devtmpfs_lkm` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `droidspaces_core` (`devtmpfs`, `ip6nat`, `pids`, `cpu`, `uart_guard`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `macvlan` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ip6table_nat` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `vkms` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `droid_lkm_cg` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `uart_guard` (in `droid_lkm_cg`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `mali_nsfix` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Download the combined `droidspaces-lkm-arm64-<version>.zip` (picks the right build at boot
 from the kernel release). `vkms` ships separately as `droidspaces-lkm-vkms-arm64-<version>.zip`.
 
 > **Do not trust the CI job status alone.** Since v0.1.20 the build fails the job
-> when any of the eight modules is missing, but before that a partial build could
+> when any required module is missing, but before that a partial build could
 > still show green. The authoritative check is the artifact list — see
 > [How to verify coverage](#how-to-verify-coverage).
 
@@ -33,10 +30,7 @@ Every KMI is compiled against **its own kernel tree** (the DDK image's
 | `vkms` | `drivers/gpu/drm/vkms/` + the `DRIVER_RENDER` patch + CRC/DEBUG_FS stubbing |
 | `macvlan` | `drivers/net/macvlan.c` |
 | `lkm4ctr` | upstream repo (carries its own version adaptation) |
-| `devtmpfs_lkm` | implemented here |
-| `ip6table_nat` | implemented here (three signature branches: 5.10 / 5.15 / 6.1+) |
-| `droid_lkm_pids` / `droid_lkm_cpu` | `src/cgrouplimits/` (shares the layout probe in `common.c`) |
-| `uart_guard` | `src/cgrouplimits/uart_guard.c` (kprobes, no version-dependent code) |
+| `droidspaces_core` | `src/core/` + `src/cgrouplimits/` (pids + cpu + uart_guard) + `src/devtmpfs_lkm/` + `src/net_ip6nat/` (three signature branches: 5.10 / 5.15 / 6.1+) + `src/hk/` |
 | `mali_nsfix` | `src/mali_nsfix/` (kprobe, no version-dependent code; auto-loads on Mali only; self-checks the `struct module` layout before arming) |
 | `vkms` | kernel-tree source + patch; **not loaded by default**, needs `enable_vkms` |
 
@@ -141,9 +135,11 @@ unzip -l droidspaces-lkm-arm64-<version>.zip | grep -oE '[a-z_0-9]+-android[0-9]
 derives a bootable `Image` from the DDK `vmlinux`, loads every module through a
 freestanding init and records `kprobe-coverage.txt` (which hook targets can be
 attached with a kprobe, which are blacklisted and which need the inline route).
-The core module set must load on every KMI; `ip6table_nat`, `uart_guard`,
-`vkms` and `mali_nsfix` depend on the kernel configuration or vendor symbols
-and are only recorded.
+The required module set (`lkm4ctr`, `droidspaces_core`, `macvlan`) must load on
+every KMI; `vkms` and `mali_nsfix` depend on the kernel configuration or vendor
+symbols and are only recorded. Components inside `droidspaces_core` (`pids`,
+`cpu`, `uart_guard`, `devtmpfs`, `ip6nat`) degrade independently, so a loaded
+module does not prove every component initialized.
 
 ## On-device verification
 
@@ -181,7 +177,8 @@ py -3 tools/rewrite_ko.py --vermagic '<target vermagic>' --drop-versions foo.ko 
 
 - `vermagic` lives in `.modinfo` as a NUL-terminated string and is overwritten
   in place. The field length is fixed by the build, so a target string LONGER
-  than the built one is refused. Measured on `devtmpfs_lkm-android14-6.1.ko`:
+  than the built one is refused. Measured on a `6.1` build
+  (`devtmpfs_lkm-android14-6.1.ko` in 2026):
   the field holds 56 bytes (`6.1.166-dirty SMP preempt mod_unload modversions aarch64`),
   while the 5.15 string (`5.15.202-android13-5.15.202_r00-dirty ...`, 80 bytes)
   and the 5.10 string (`5.10.252-dirty ...`, 57 bytes) do not fit. Build with
@@ -205,10 +202,10 @@ modules load on android14-6.1 (run 50481943806), android13-5.15
 gates still passing. So shipping without `__versions` is viable; the
 vermagic is the remaining loader check.
 
-## Single binary per KMI, with a fallback ABI table
+## Single build per KMI, with a fallback ABI table
 
-Each KMI ships **one** `droidspaces_core.ko` (the module zip picks it by kernel
-release) and the same source tree builds every KMI. The structures the code
+Each KMI ships its own set of modules (the package picks the right build by
+kernel release) and the same source tree builds every KMI. The structures the code
 walks - `task_struct`, `signal_struct`, `pid`, `mm_struct`, ... - differ between
 KMIs, so `ds_abi` resolves them at load time:
 

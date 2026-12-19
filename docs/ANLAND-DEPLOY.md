@@ -104,23 +104,21 @@ Inside the container (Droidspaces)
 └── /run/display.sock        anland socket (5.x only)
 ```
 
-### 3.1 The 8 droidspaces-lkm modules
+### 3.1 The 5 droidspaces-lkm modules
 
 | Module | Purpose | CONFIG it stands in for |
 |---|---|---|
 | `lkm4ctr.ko` | namespace core | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
-| `devtmpfs_lkm.ko` | registers a devtmpfs filesystem | `DEVTMPFS` |
+| `droidspaces_core.ko` | shared core: `devtmpfs`, IPv6 NAT (`ip6nat`), pids/CPU limit emulation (`pids` / `cpu`), tty attribute guard (`uart_guard`) | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / none (tty guard) |
 | `macvlan.ko` | per-container LAN IP | `MACVLAN` |
-| `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` |
 | `vkms.ko` | virtual DRM device, provides the render node | `DRM_VKMS` (with the `DRIVER_RENDER` patch) |
-| `droid_lkm_pids.ko` | emulated pids controller | `CGROUP_PIDS` |
-| `droid_lkm_cpu.ko` | time-slice CPU quota | `CFS_BANDWIDTH` |
-| `uart_guard.ko` | tty attribute read guard (kprobe) | none (guards a vendor `uart_get_info` lock bug) |
+| `mali_nsfix.ko` | fixes `mali_kbase`'s PID lookup inside a PID namespace | none (fixes a driver assumption) |
 
-The last three are newer: `droid_lkm_pids` / `droid_lkm_cpu` make `--pids-limit`
-and `--cpus` work; `uart_guard` guards a vendor-kernel defect in
-`uart_get_info` / `console_show` around `port->mutex` — measured: reading
-`/sys/class/tty/*/console` takes the device down.
+The `pids` / `cpu` components make `--pids-limit` and `--cpus` work; `uart_guard`
+guards a vendor-kernel defect in `uart_get_info` / `console_show` around
+`port->mutex` — measured: reading `/sys/class/tty/*/console` takes the device
+down. Each component inside `droidspaces_core` initializes independently; a
+failure is logged and skipped without taking the other components down.
 
 ---
 
@@ -155,13 +153,9 @@ The boot log lives at **`/data/adb/droidspaces_lkm.log`** (not the old
 
 ```
 [OK]   lkm4ctr  (lkm4ctr-android14-6.1.ko)
-[OK]   devtmpfs_lkm  (devtmpfs_lkm-android14-6.1.ko) devtmpfs_probe=2
-[OK]   ip6table_nat  (ip6table_nat-android14-6.1.ko)
+[OK]   droidspaces_core  (droidspaces_core-android14-6.1.ko) devtmpfs_probe=2
 [OK]   macvlan  (macvlan-android14-6.1.ko)
 [OK]   vkms  (vkms-android14-6.1.ko)
-[OK]   droid_lkm_pids  (droid_lkm_pids-android14-6.1.ko)
-[OK]   droid_lkm_cpu  (droid_lkm_cpu-android14-6.1.ko)
-[OK]   uart_guard  (uart_guard-android14-6.1.ko)
 [OK] PID namespace
 [OK] IPC namespace
 [OK] devtmpfs
@@ -721,8 +715,8 @@ Wayland-platform EGL needs `MESA_LOADER_DRIVER_OVERRIDE=swrast`; setting only
 
 | Item | Status | Notes |
 |---|---|---|
-| CPU limit (`--cpus`) | supported | emulated by `droid_lkm_cpu.ko` (time slice + SIGSTOP/SIGCONT); no `CONFIG_CFS_BANDWIDTH` needed |
-| Process limit (`--pids-limit`) | supported | emulated by `droid_lkm_pids.ko`; no `CONFIG_CGROUP_PIDS` needed |
+| CPU limit (`--cpus`) | supported | emulated by the `cpu` component of `droidspaces_core.ko` (time slice + SIGSTOP/SIGCONT); no `CONFIG_CFS_BANDWIDTH` needed |
+| Process limit (`--pids-limit`) | supported | emulated by the `pids` component of `droidspaces_core.ko`; no `CONFIG_CGROUP_PIDS` needed |
 | Sandboxing (`--allow-sandboxing`) | unsupported | needs the `CONFIG_USER_NS` core path |
 | GPU acceleration benefit | partial | the MobileGL path works, but the bottleneck is anland composition |
 | Audio | untested | anland has an audio channel; not tested |
@@ -735,8 +729,8 @@ Wayland-platform EGL needs `MESA_LOADER_DRIVER_OVERRIDE=swrast`; setting only
 > creates a dedicated cgroup). Without it the limits do not take effect.
 >
 > Earlier revisions of this guide marked both as "requires a kernel rebuild".
-> That was true before `droid_lkm_pids` / `droid_lkm_cpu` existed and is no
-> longer the case.
+> That was true before the `pids` / `cpu` components of `droidspaces_core`
+> existed and is no longer the case.
 
 ### 11.1 setfacl / setcap on container tmpfs (issue #6)
 

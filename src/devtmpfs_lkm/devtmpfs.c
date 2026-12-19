@@ -731,7 +731,16 @@ static bool droid_lkm_devtmpfs_hook_enable;
 module_param_named(devtmpfs_hook, droid_lkm_devtmpfs_hook_enable, bool, 0444);
 MODULE_PARM_DESC(devtmpfs_hook, "enable thread + device_add hook to auto-create nodes (may crash on mismatched kernel)");
 
+#ifdef DROID_COMPONENT_BUILD
+/*
+ * 合并进 droidspaces_core 后默认走最安全的 probe=2（只注册文件系统）。
+ * 挂 kthread + device_add/device_del inline hook 的 probe=0 路径在开机
+ * 早期可能卡开机；service.sh 仍显式传 devtmpfs_probe=2。
+ */
+static int droid_lkm_devtmpfs_probe_only = 2;
+#else
 static int droid_lkm_devtmpfs_probe_only;
+#endif
 module_param_named(devtmpfs_probe, droid_lkm_devtmpfs_probe_only, int, 0444);
 MODULE_PARM_DESC(devtmpfs_probe, "1=mount+print+unmount; 2=mount+register filesystem only (no thread/hook)");
 

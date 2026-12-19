@@ -226,7 +226,11 @@ static struct pernet_operations ip6table_nat_net_ops = {
 
 int __init droid_nat_shim_resolve(void);
 
+#ifdef DROID_COMPONENT_BUILD
+int droid_ip6nat_component_init(void)
+#else
 static int __init ip6table_nat_init(void)
+#endif
 {
 	int ret;
 
@@ -258,7 +262,11 @@ static int __init ip6table_nat_init(void)
 	return ret;
 }
 
+#ifdef DROID_COMPONENT_BUILD
+void droid_ip6nat_component_exit(void)
+#else
 static void __exit ip6table_nat_exit(void)
+#endif
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
 	xt_unregister_template(&nf_nat_ipv6_table);
@@ -266,8 +274,10 @@ static void __exit ip6table_nat_exit(void)
 	unregister_pernet_subsys(&ip6table_nat_net_ops);
 }
 
+#ifndef DROID_COMPONENT_BUILD
 module_init(ip6table_nat_init);
 module_exit(ip6table_nat_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Ip6tables legacy nat table");
+#endif

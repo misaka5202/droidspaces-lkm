@@ -9,8 +9,7 @@ const PACK6 = 'https://github.com/misaka5202/droidspaces-anland6-rootfs';
 
 const ROUTES = ['auto', 'anland6', 'desktop5'];
 const MODULES = [
-  'lkm4ctr', 'devtmpfs_lkm', 'ip6table_nat', 'macvlan',
-  'droid_lkm_cg', 'mali_nsfix', 'vkms'
+  'lkm4ctr', 'droidspaces_core', 'macvlan', 'mali_nsfix', 'vkms'
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -190,7 +189,7 @@ const DIAG_CMD = [
   `tail -n 40 ${LOG} 2>/dev/null`,
   `echo`,
   `echo "[dmesg]"`,
-  `dmesg 2>/dev/null | grep -aE 'mali_nsfix|vkms|droid_lkm' | tail -n 20`
+  `dmesg 2>/dev/null | grep -aE 'mali_nsfix|vkms|droidspaces_core|droid:' | tail -n 20`
 ].join('; ');
 
 // 模块开关页：每个模块两行 —— sw:<name>=<1|0|-> (ko_switch 里的意图, -=未设置走默认)

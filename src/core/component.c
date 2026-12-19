@@ -14,12 +14,12 @@
 #include "component.h"
 
 static char *component_blacklist;
-module_param(component_blacklist, charp, 0644);
+module_param(component_blacklist, charp, 0444);
 MODULE_PARM_DESC(component_blacklist,
 		 "Comma-separated components to skip at load time, e.g. \"pids,cpu\"");
 
 /* 已启动的组件按启动顺序记，卸载时倒着回收。 */
-#define DROID_COMPONENT_MAX 8
+#define DROID_COMPONENT_MAX 16
 static const struct droid_component *droid_started[DROID_COMPONENT_MAX];
 static int droid_n_started;
 

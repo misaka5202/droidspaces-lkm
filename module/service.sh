@@ -12,11 +12,11 @@
 
 # ---- 以下为各模块的加载顺序与原因 ----
 # 加载顺序有讲究:
-#   1) lkm4ctr       - PID/UTS/IPC namespace, Droidspaces 的硬性前提
-#   2) devtmpfs_lkm  - 注册 devtmpfs (Droidspaces 靠 /proc/filesystems 判断)
-#   3) ip6table_nat  - IPv6 NAT
-#   4) macvlan       - 容器独立局域网 IP
-#   5) vkms          - 虚拟 DRM 设备, 提供 /dev/dri/renderD128
+#   1) lkm4ctr          - PID/UTS/IPC namespace, Droidspaces 的硬性前提
+#   2) droidspaces_core - devtmpfs + IPv6 NAT + pids/cpu/uart_guard 组件
+#   3) macvlan          - 容器独立局域网 IP
+#   4) vkms             - 虚拟 DRM 设备, 提供 /dev/dri/renderD128
+#   5) mali_nsfix       - Mali GPU context 的 PID 命名空间修复
 #
 # vkms 的定位（2026-11 实测后修正）
 # ---------------------------------
@@ -46,7 +46,7 @@
 # （CPU 软件渲染）。因此它不该被当作「mali_nsfix 失败时的性能 fallback」——
 # 那条路会把用户静默降级到软件渲染，界面上看不出异常。
 #
-# devtmpfs_lkm 必须带 devtmpfs_probe=2:
+# droidspaces_core 的 devtmpfs 组件必须带 devtmpfs_probe=2:
 #   默认 probe=0 会启动 kthread 并安装 device_add/device_del inline hook,
 #   那套代码会改写内核只读段。实测在开机阶段用默认参数加载会导致卡开机。
 #   probe=2 只注册文件系统, 不碰 hook —— 这正是 Droidspaces 需要的全部,
@@ -158,13 +158,15 @@ dlog "route:   $ROUTE"
 # ---------------------------------------------------------------------------
 # BEGIN_KO_SWITCH_HELPERS  （scripts/ci_static_check.sh 会抽这一段单独跑真值测试，
 #                           改动下面的函数时不要动这一对标记）
-DSL_KO_NAMES="lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_cg mali_nsfix vkms"
+DSL_KO_NAMES="lkm4ctr droidspaces_core macvlan mali_nsfix vkms"
+# 旧版本的 ko_switch 键：不报未知模块，映射到 droidspaces_core 的组件黑名单。
+DSL_KO_LEGACY="devtmpfs_lkm ip6table_nat droid_lkm_cg"
 DSL_KO_SWITCH=${DSL_KO_SWITCH:-/data/adb/modules/droidspaces_lkm/ko_switch}
 _ko_warned=0
 
 ko_known() {
     local n
-    for n in $DSL_KO_NAMES; do
+    for n in $DSL_KO_NAMES $DSL_KO_LEGACY; do
         [ "$n" = "$1" ] && return 0
     done
     return 1
@@ -522,11 +524,50 @@ if ko_gate lkm4ctr ""; then
     fi
 else
     # 用户显式关掉 lkm4ctr：尊重选择，但它是容器 namespace 的前提，
-    # 后果必须在日志里说清楚（这是 9 个模块里唯一关掉会废掉核心功能的）。
+    # 后果必须在日志里说清楚（这是唯一关掉会废掉核心功能的模块）。
     [ "$(ko_switch_val lkm4ctr)" = "0" ] && dlog "[WARN] ${M_KO_LKM4CTR_WARN}"
 fi
-ko_gate devtmpfs_lkm "" && load_mod devtmpfs_lkm "devtmpfs_probe=2"
-ko_gate ip6table_nat "" && load_mod ip6table_nat ""
+# ---------------------------------------------------------------------------
+# droidspaces_core —— 仓库自有组件合并模块
+#   pids / cpu / uart_guard / devtmpfs / ip6nat
+#
+# 组件级开关统一汇总成 component_blacklist= 参数：
+#   - ko_switch 旧键 devtmpfs_lkm=0 / ip6table_nat=0 / droid_lkm_cg=0
+#   - 旧文件 disable_pids / disable_cpu / disable_uart_guard
+#   - 文件 $MODDIR/component_blacklist（逗号分隔组件名）
+# 文件不存在且旧开关未触发时全部组件启用；组件初始化失败只降级。
+# ---------------------------------------------------------------------------
+_core_bl=""
+_add_bl() {
+    [ -n "$1" ] || return 0
+    case ",$_core_bl," in
+        *",$1,"*) ;;
+        *) _core_bl="${_core_bl:+$_core_bl,}$1" ;;
+    esac
+}
+[ "$(ko_switch_val devtmpfs_lkm)" = "0" ] && _add_bl devtmpfs
+[ "$(ko_switch_val ip6table_nat)" = "0" ] && _add_bl ip6nat
+if [ "$(ko_switch_val droid_lkm_cg)" = "0" ]; then
+    _add_bl pids
+    _add_bl cpu
+    _add_bl uart_guard
+fi
+[ -e "$DSM_DIR/disable_pids" ] && _add_bl pids
+[ -e "$DSM_DIR/disable_cpu" ] && _add_bl cpu
+[ -e "$DSM_DIR/disable_uart_guard" ] && _add_bl uart_guard
+if [ -r "$DSM_DIR/component_blacklist" ]; then
+    _fbl=$(tr -d ' \t\r\n' < "$DSM_DIR/component_blacklist" 2>/dev/null)
+    if [ -n "$_fbl" ]; then
+        _old_ifs=$IFS
+        IFS=,
+        for _c in $_fbl; do _add_bl "$_c"; done
+        IFS=$_old_ifs
+    fi
+fi
+[ -n "$_core_bl" ] && dlog "[INFO] droidspaces_core component_blacklist=$_core_bl"
+if ko_gate droidspaces_core ""; then
+    load_mod droidspaces_core "devtmpfs_probe=2${_core_bl:+ component_blacklist=$_core_bl}"
+fi
 ko_gate macvlan "" && load_mod macvlan ""
 # ---------------------------------------------------------------------------
 # 平台判定
@@ -618,30 +659,9 @@ else
     esac
 fi
 
-# cgroup 限流仿真（--cpus / --pids-limit）。
-# 装 kprobe 并在运行时解析符号，最坏表现是加载失败；
-# 放最后，失败不挡前面五个模块。
-# 想临时关掉：ko_switch 里写 droid_lkm_cg=0，
-# 或在模块目录放旧开关 disable_pids / disable_cpu（任一存在即跳过，ko_switch 优先）。
-MODDIR="/data/adb/modules/droidspaces_lkm"
-_legacy_cg=""
-[ -e "$MODDIR/disable_pids" ] && _legacy_cg="$MODDIR/disable_pids"
-[ -e "$MODDIR/disable_cpu" ] && _legacy_cg="$MODDIR/disable_cpu"
-# 组件级开关：component_blacklist 里写逗号分隔的组件名（如 pids,cpu）。
-# 合并后的 droid_lkm_cg 会跳过这些组件、其余照常初始化（失败也只降级）。
-# 文件不存在或为空 = 全部启用。
-_cg_bl=""
-if [ -r "$MODDIR/component_blacklist" ]; then
-    _cg_bl=$(tr -d ' \t\r\n' < "$MODDIR/component_blacklist")
-fi
-# 旧开关 disable_uart_guard 仍然有效：uart_guard 现在是 droid_lkm_cg 的组件。
-[ -e "$MODDIR/disable_uart_guard" ] && _cg_bl="${_cg_bl:+$_cg_bl,}uart_guard"
-[ -n "$_cg_bl" ] && dlog "[INFO] droid_lkm_cg component_blacklist=$_cg_bl"
-ko_gate droid_lkm_cg "$_legacy_cg" && load_mod droid_lkm_cg "${_cg_bl:+component_blacklist=$_cg_bl}"
-
 # uart_guard：串口 sysfs 属性会去锁一个可能已损坏的 tty_port mutex，
-# 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。已并入
-# droid_lkm_cg 的组件表，dmesg 里仍打印 [uart_guard] 行。
+# 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。已作为
+# droidspaces_core 的组件初始化，dmesg 里仍打印 [uart_guard] 行。
 
 # mali_nsfix：把 mali_kbase 的 find_get_pid 重定向到 group leader。
 # 只在 Mali 平台上加载 —— 它在 find_get_pid 这个热点函数上挂 kprobe，
@@ -702,7 +722,7 @@ fi
 # 完成的信号。
 
 dlog "--- lsmod ---"
-lsmod 2>/dev/null | grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
+lsmod 2>/dev/null | grep -E '^(lkm4ctr|droidspaces_core|macvlan|vkms|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
 
 dlog "${M_LOG_CAPS}"
 unshare -pf true 2>/dev/null \
@@ -714,7 +734,7 @@ unshare -i true 2>/dev/null \
 grep -q devtmpfs /proc/filesystems 2>/dev/null \
     && dlog "[OK] devtmpfs" \
     || dlog "[--] ${M_CAP_DEVTMPFS_NO}"
-mod_loaded droid_lkm_cg \
+mod_loaded droidspaces_core \
     && dlog "[OK] pids + cpu.max emulation" \
     || dlog "[--] pids / cpu.max emulation not loaded"
 
@@ -752,9 +772,9 @@ snapshot_once() {
         printf -- '-- uptime: %s\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
         printf -- '-- load  : %s\n' "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
         printf -- '%s\n' "$M_DOC_MOD"
-        grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|mali_nsfix) ' \
+        grep -E '^(lkm4ctr|droidspaces_core|macvlan|vkms|mali_nsfix) ' \
             /proc/modules 2>/dev/null \
-            | awk '{printf "   %-14s ref=%-4s size=%s\n", $1, $3, $2}'
+            | awk '{printf "   %-16s ref=%-4s size=%s\n", $1, $3, $2}'
         printf -- '%s\n' "$(msg "$M_DOC_R128" "$([ -e /dev/dri/renderD128 ] && msg "$M_DOC_YES" || msg "$M_DOC_NO")")"
         printf -- '%s\n' "$M_DOC_DMESG"
         dmesg 2>/dev/null | tail -40

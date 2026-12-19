@@ -1270,7 +1270,10 @@ static void __exit droid_lkm_pids_exit(void)
 		}
 	}
 	xa_destroy(&pids_xa);
+#ifndef DROID_COMPONENT_BUILD
+	/* droidspaces_core 由入口在所有组件回收完之后统一 teardown。 */
 	ctl_hk_exit();
+#endif
 	pids_info("unloaded\n");
 }
 

@@ -175,7 +175,7 @@ jobs:
               f && /^[0-9a-f]+ </ && $0 !~ s { exit }
               f { print }' || true
           }
-          for _f in "$GITHUB_WORKSPACE"/out/devtmpfs_lkm-*.ko; do
+          for _f in "$GITHUB_WORKSPACE"/out/droidspaces_core-*.ko; do
             [ -f "$_f" ] || continue
             dump_fn "$_f" droid_lkm_devtmpfs_register
           done
@@ -214,10 +214,8 @@ jobs:
             esac
             case "$n" in
               lkm4ctr-*)           p=01 ;;
-              devtmpfs_lkm-*)      p=02 ;;
+              droidspaces_core-*)  p=02 ;;
               macvlan-*)           p=03 ;;
-              ip6table_nat-*)      p=04 ;;
-              droid_lkm_cg-*)    p=05 ;;
               vkms-*)              p=08 ;;
               mali_nsfix-*)        p=09 ;;
               *)                   i=$((i + 1)); p="9$i" ;;
@@ -321,7 +319,7 @@ jobs:
           fi
           # 必需：所有 KMI 上都能加载的核心模块。
           # Required: the core modules that load on every KMI.
-          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_cg; do
+          for m in lkm4ctr droidspaces_core macvlan; do
             # 内核日志会插进 init 的分行输出里，所以看 RESULT 行及其后两行，
             # 而不是要求 rc=0 ok 与 RESULT 在同一行。
             # Kernel log output interleaves with the init's multi-part line,
@@ -334,13 +332,14 @@ jobs:
             echo "$m: $(echo "$line" | head -1)"
             echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
           done
-          # 仅记录：依赖内核配置或厂商符号（例如 uart_get_info 只在厂商内核里、
-          # ip6table_nat 需要特定 netfilter 配置），QEMU 的 GKI 内核缺它们不算回归。
+          # 仅记录：依赖内核配置或厂商符号（vkms 依赖 drm、mali_nsfix 依赖
+          # 厂商 kbase），QEMU 的 GKI 内核缺它们不算回归。droidspaces_core 内的
+          # 组件（pids/cpu/uart_guard/devtmpfs/ip6nat）各自独立降级，模块整体
+          # 加载成功不代表每个组件都初始化成功。
           # Informational only: these depend on kernel configuration or vendor
-          # symbols (uart_get_info exists only on vendor kernels,
-          # ip6table_nat needs a specific netfilter config), so a miss in QEMU
-          # is not a regression.
-          for m in ip6table_nat vkms mali_nsfix; do
+          # symbols, so a miss in QEMU is not a regression. Components inside
+          # droidspaces_core degrade independently.
+          for m in vkms mali_nsfix; do
             grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r' || true
           done
           exit $fail
@@ -484,10 +483,8 @@ jobs:
             n=$(basename "$f")
             case "$n" in
               lkm4ctr-*)        p=01 ;;
-              devtmpfs_lkm-*)   p=02 ;;
+              droidspaces_core-*) p=02 ;;
               macvlan-*)        p=03 ;;
-              ip6table_nat-*)   p=04 ;;
-              droid_lkm_cg-*) p=05 ;;
               vkms-*)           p=08 ;;
               mali_nsfix-*)     p=09 ;;
               *)                i=$((i + 1)); p="9$i" ;;
@@ -566,7 +563,7 @@ jobs:
           fi
           # QEMU_SMOKE_DONE 只说明脚本跑完；核心模块必须真的加载成功。
           # QEMU_SMOKE_DONE only means the script ran; the core modules must load.
-          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_cg; do
+          for m in lkm4ctr droidspaces_core macvlan; do
             line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-cross-console.log | head -3 | tr -d '\r' \
               | awk 'NR > 1 && /^RESULT/ { exit } { print }')
             echo "$m: $(echo "$line" | head -1)"

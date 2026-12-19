@@ -2,15 +2,17 @@
 /*
  * component - 一个模块里的多个可选组件
  *
- * 单模块的目标是"一个 .ko 跑所有 KMI"，代价是任何一处初始化失败都会连带
- * 整个模块装不上。组件表把每个功能拆成 init/exit 一对：按顺序启动，失败
- * 只记一条日志并继续；卸载时按相反顺序回收已启动的部分。
+ * droidspaces_core 把所有容器相关组件放进一个 .ko，任何一处初始化失败
+ * 都不该连带整个模块装不上。组件表把每个功能拆成 init/exit 一对：按顺序
+ * 启动，失败只记一条日志并继续；卸载时按相反顺序回收已启动的部分。
  *
- * component_blacklist 参数（如 "pids,cpu"）让用户或 service.sh 在装载时
- * 跳过指定组件，不必重新打包。
+ * component_blacklist 参数（如 "pids,cpu" 或 "devtmpfs,ip6nat"）让用户或
+ * service.sh 在装载时跳过指定组件，不必重新打包。
  */
 #ifndef _DROID_COMPONENT_H
 #define _DROID_COMPONENT_H
+
+#include <linux/types.h>
 
 struct droid_component {
 	const char *name;

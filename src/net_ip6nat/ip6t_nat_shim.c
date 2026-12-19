@@ -65,16 +65,19 @@ int __init droid_nat_shim_resolve(void)
 		{ "xt_unregister_template",    &a_unregister_template, false },
 		{ "nf_nat_ipv6_unregister_fn", &a_nat_unreg_fn,        false },
 	};
-	int i, miss = 0, hard = 0;
+	int i, miss = 0, hard = 0, hk_ret;
 
 	/*
 	 * 无解析器：hk_resolve 会先遍历 kallsyms，再退到对符号下一次一次性
 	 * kprobe。不再依赖 KallRecon 的 klp 指针。
+	 * droidspaces_core 已在入口统一初始化 hk；重复调用会拿到 -EALREADY
+	 * （旧版 hk 在 resolve=NULL 时返回 0），两者都算就绪。
 	 *
 	 * No resolver: hk_resolve walks kallsyms and falls back to a one-shot
 	 * kprobe on the symbol, so the KallRecon klp pointer is no longer needed.
 	 */
-	if (hk_init(&(struct hk_cfg){ .resolve = NULL, .write = NULL }))
+	hk_ret = hk_init(&(struct hk_cfg){ .resolve = NULL, .write = NULL });
+	if (hk_ret && hk_ret != -EALREADY)
 		pr_warn("[ip6t-nat-shim] hk init failed, resolution may miss\n");
 
 	for (i = 0; i < (int)ARRAY_SIZE(syms); i++) {

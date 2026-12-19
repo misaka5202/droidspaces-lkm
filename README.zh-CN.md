@@ -40,24 +40,21 @@
 | 模块 | 作用 | 补齐的 CONFIG | 开机自启 |
 |------|------|---------------|:---:|
 | `lkm4ctr.ko` | 命名空间核心 | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` | ✅ |
-| `devtmpfs_lkm.ko` | 注册 devtmpfs 文件系统 | `DEVTMPFS` | ✅ |
+| `droidspaces_core.ko` | 共享核心：`devtmpfs`（文件系统注册）、`ip6nat`（IPv6 NAT）、`pids` + `cpu`（cgroup 限额仿真）、`uart_guard`（tty 属性保护） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） | ✅ |
 | `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` | ✅ |
-| `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` | ✅ |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） | ⭕ |
-| `droid_lkm_cg.ko` | 仿真 pids 控制器 + 时间片 CPU 配额 | `CGROUP_PIDS` / `CFS_BANDWIDTH` | ✅ |
-| `uart_guard`（`droid_lkm_cg` 组件） | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） | ✅ |
 | `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](src/mali_nsfix/README.zh-CN.md)） | 🔵 |
 
 自动加载标记：✅ 开机加载 · 🔵 仅 Mali 平台开机加载 · ⭕ 默认不加载，
 需在模块目录创建 `enable_vkms` 才装。
 
-**八个里有七个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
-补充模块（`droid_lkm_cg`，内含 `uart_guard` 组件）排在最后，
-不会挡住前面五个：它们失败时设备照常开机、照常跑容器，只是少了对应的限额或
-tty 保护。想少加载几个模块，用 WebUI 的**模块**页逐模块开关（写入 `ko_switch`，见
+**五个里有四个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
+`droidspaces_core` 把补充组件（`devtmpfs`、`ip6nat`、`pids`、`cpu`、`uart_guard`）
+合并成一个模块：每个组件独立初始化，单个失败只记警告并跳过，不会拖垮其余组件。
+想少加载几个模块，用 WebUI 的**模块**页逐模块开关（写入 `ko_switch`，见
 1.2 节）；或在模块目录放 `disable_pids` / `disable_cpu` /
-`disable_uart_guard` / `disable_mali` 文件；放 `mali_nsfix_dryrun` 则以
-不挂钩的干跑模式（`nshf_activate=0`）加载 mali_nsfix，用于预检。
+`disable_uart_guard` / `disable_mali` 文件，或把组件名写进 `component_blacklist`；
+放 `mali_nsfix_dryrun` 则以不挂钩的干跑模式（`nshf_activate=0`）加载 mali_nsfix，用于预检。
 
 ### 1.1 按平台条件加载的模块
 
@@ -130,7 +127,7 @@ WebUI 的**模块**页可以逐个 `.ko` 选择开机是否加载，无需手动
 # 由「模块」页生成；'#' 开头的行与空行会被忽略
 lkm4ctr=1
 vkms=0
-droid_lkm_cg=0
+droidspaces_core=0
 ```
 
 `service.sh` 按以下优先级读取（从高到低）：
@@ -145,9 +142,12 @@ droid_lkm_cg=0
 会为每个模块打印机器可读的 `ko_mod <name> switch=<1|0|default> loaded=<yes|no>`
 行，重启后据此确认实际生效状态。
 
-合并进同一模块（`droid_lkm_cg`）的组件还能逐个关掉：把逗号分隔的组件名（`pids`、
-`cpu`）写进 `/data/adb/modules/droidspaces_lkm/component_blacklist`，`service.sh`
-会把它作为 `component_blacklist=` 参数传给模块。文件不存在或为空时全部组件启用；
+合并进同一模块（`droidspaces_core`）的组件还能逐个关掉：把逗号分隔的组件名
+（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`）写进
+`/data/adb/modules/droidspaces_lkm/component_blacklist`，`service.sh` 会把它作为
+`component_blacklist=` 参数传给模块，同时把旧的 `devtmpfs_lkm=0` /
+`ip6table_nat=0` / `droid_lkm_cg=0` 开关键以及 `disable_pids` / `disable_cpu` /
+`disable_uart_guard` 文件映射到该黑名单。文件不存在或为空时全部组件启用；
 某个组件初始化失败只会被跳过并记一条警告，不会拖垮整个模块。
 
 > [!WARNING]
@@ -209,11 +209,9 @@ updateJson=https://cdn.jsdelivr.net/gh/misaka5202/droidspaces-lkm@master/update.
 
 ```sh
 insmod lkm4ctr-<kmi>.ko
-insmod devtmpfs_lkm-<kmi>.ko devtmpfs_probe=2
-insmod ip6table_nat-<kmi>.ko
+insmod droidspaces_core-<kmi>.ko devtmpfs_probe=2
 insmod macvlan-<kmi>.ko
 insmod vkms-<kmi>.ko
-insmod droid_lkm_cg-<kmi>.ko
 ```
 
 `vkms` 只在需要给 Wayland 合成器提供 render node 时才有意义，其他模块不依赖它。
@@ -357,10 +355,11 @@ adb shell su -c 'sh /data/local/tmp/verify-anland6-host.sh'
 
 `--cpus` 和 `--pids-limit` 是两项无法靠开关配置补上的能力：`CONFIG_CFS_BANDWIDTH=n`
 和 `CONFIG_CGROUP_PIDS=n` 时代码路径在编译期就被删掉，没有可"打开"的东西。
-这两个模块改为**模拟语义**：
+这两个组件（`cpu` 与 `pids`）随 `droidspaces_core.ko` 一起加载并**模拟语义**；
+只测试它们时用黑名单把其余组件跳掉：
 
 ```sh
-insmod droid_lkm_cg-<kmi>.ko
+insmod droidspaces_core-<kmi>.ko devtmpfs_probe=2 component_blacklist=devtmpfs,ip6nat,uart_guard
 ```
 
 然后按需要带限制启动容器：
@@ -384,10 +383,11 @@ cat $CG/pids.stats        # refused=N, layout=1
 
 实现细节、保证与限制：[src/cgrouplimits/README.md](src/cgrouplimits/README.md)。
 
-**请手动加载。** 它们 hook `cgroup_can_fork` / `cgroup_post_fork` /
+**控制钩子。** `pids` / `cpu` 组件 hook `cgroup_can_fork` / `cgroup_post_fork` /
 `cgroup_exit` 时优先走 inline，装不上就退回 kprobe（`route=0`，默认）。
 `route=1` 强制 inline、`route=2` 强制 kprobe，同一台设备可以随时对比和回退，
-不用重编。不进开机自启，意味着任何异常交互都不可能让设备开不了机。
+不用重编。任何组件都能在加载时用 `component_blacklist=...` 单独关掉（整模块则在
+`ko_switch` 里写 `droidspaces_core=0`），出现异常交互时无需重打包即可隔离。
 
 ---
 
@@ -397,8 +397,8 @@ Droidspaces 的每一项检查现在都通过，包括三项看起来模块补�
 
 | 检查 | 做法 |
 |------|------|
-| `CPU limit support` | `droid_lkm_cg` 仿真 `cpu.max` + 补注册 `sched_cfs_bandwidth_slice_us` sysctl |
-| `Process limit support` | `droid_lkm_cg` 仿真 pids 控制器，hook `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit`，inline 优先、kprobe 兜底 |
+| `CPU limit support` | `droidspaces_core` 仿真 `cpu.max` + 补注册 `sched_cfs_bandwidth_slice_us` sysctl |
+| `Process limit support` | `droidspaces_core` 仿真 pids 控制器，hook `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit`，inline 优先、kprobe 兜底 |
 | `Sandboxing (user namespaces)` | `lkm4ctr` 通过 `patches/0001-expose-ns-user.patch` 暴露 `/proc/<pid>/ns/user` |
 
 userns 这一项要**三个修复叠加**，少任何一个都只会得到一个"检查全绿但用不了"
@@ -465,14 +465,17 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
 - `lkm4ctr` 靠改写函数入口的 inline 跳转来重定向，不再用 kprobe 陷阱。
   被覆盖的指令搬到目标附近的 trampoline 里执行，所以 4 字节 `b` 就够；
   kprobe 只在近址分配失败时兜底。
-- `devtmpfs_lkm` 会改写内核文本里的 `device_add`/`device_del`。它的 inline hook
-  引擎拒绝跨函数边界的窗口、拒绝无法重定位的指令，并且只清除恢复点所在页的
-  BTI 守卫属性、卸载时还原。它创建设备节点时，驱动没给 mode 就用 `0600` + root。
+- `droidspaces_core` 的 devtmpfs 组件会改写内核文本里的 `device_add`/`device_del`。
+  它的 inline hook 引擎拒绝跨函数边界的窗口、拒绝无法重定位的指令，并且只清除
+  恢复点所在页的 BTI 守卫属性、卸载时还原。它创建设备节点时，驱动没给 mode
+  就用 `0600` + root。合并构建默认使用 `devtmpfs_probe=2`（不装钩子），`service.sh`
+  仍显式传这个值。
 - 模块参数全部是 `0444`，运行期不可写。
-- `droid_lkm_cg` 的 pids 组件 kprobe 处理器在原子上下文执行，绝不能睡眠。v0.1.27 去掉了
-  该路径上最后一处睡眠调用（subtree_control 上的 `kernfs_find_and_get`）；memory
-  是否启用的判断改为 `spin_lock_irqsave` 保护的原子观测表。旧版本若打出
-  `BUG: scheduling while atomic ... ctl_subtree_pre [droid_lkm_cg]`，升级即可。
+- `droidspaces_core` 的 pids 组件 kprobe 处理器在原子上下文执行，绝不能睡眠。
+  v0.1.27 去掉了该路径上最后一处睡眠调用（subtree_control 上的
+  `kernfs_find_and_get`）；memory 是否启用的判断改为 `spin_lock_irqsave` 保护的
+  原子观测表。旧版本若打出
+  `BUG: scheduling while atomic ... ctl_subtree_pre [droidspaces_core]`，升级即可。
 - `mali_nsfix` 装钩子前会自校验 `struct module` 布局（错位会把无关的
   `find_get_pid` 调用也重定向掉），且运行期不解析任何符号；校验不过直接拒绝加载。
 - WebUI 是纯本地页面：`ksu.exec` 都以 root 执行，但只写配置文件 `module/ko_switch`
@@ -512,7 +515,7 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
 `.ko` 校验参数，不支持的记一条警告再忽略：
 
 ```
-[WARN] devtmpfs_lkm 不支持参数 foo，已忽略
+[WARN] droidspaces_core 不支持参数 foo，已忽略
 ```
 
 ### 10.2 一个模块都没加载
@@ -537,10 +540,11 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
 > [!CAUTION]
 > 两条路线互斥，不要同时安装 5.x 与 6.x 的宿主组件。
 
-### 10.4 `BUG: scheduling while atomic` 出现在 `droid_lkm_cg`
+### 10.4 `BUG: scheduling while atomic` 出现在 `droidspaces_core`
 
 v0.1.27 已修复（见[第 9 节](#9-安全说明)）。更早的版本在容器启动、systemd 写
-`cgroup.subtree_control` 时可能 panic，升级到 v0.1.27+。
+`cgroup.subtree_control` 时可能 panic，升级到 v0.1.27+。合并前的构建日志里模块名
+显示为 `droid_lkm_cg`。
 
 ### 10.5 Docker 起不来：`failed to create NAT chain DOCKER`
 
@@ -601,11 +605,12 @@ update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
 不只是 vermagic 字符串。本项目所有 ko 的 `this_module` 都是 **1088 字节**，
 与厂商模块一致，所以 DDK 编出的 ko 在 kernel release 不同的设备上也能加载。
 
-### 11.2 `devtmpfs_lkm` 千万不要用默认参数开机自启
+### 11.2 `droidspaces_core` 千万不要用默认参数开机自启
 
 > [!CAUTION]
-> 开机早期加载 `devtmpfs_probe=0`（默认）会**卡开机**：模块会改写内核只读
-> 代码段，而早期启动环境不稳定。**始终传 `devtmpfs_probe=2`。**
+> 开机早期加载 `devtmpfs_probe=0` 会**卡开机**：devtmpfs 组件会改写内核只读
+> 代码段，而早期启动环境不稳定。**始终传 `devtmpfs_probe=2`。** 合并模块自身默认
+> 已是 2，`service.sh` 也会显式传；旧的独立 devtmpfs 模块默认值是 0。
 
 ### 11.3 硬件访问的边界
 
@@ -684,10 +689,11 @@ module/
 src/
 ├── abi/            ds_abi：BTF 解析 + 每 KMI 兜底表
 ├── hk/             钩子引擎：kprobe 与 inline 两条路由
-├── cgrouplimits/   droid_lkm_cg：pids + cpu + uart_guard 三个组件
-├── devtmpfs_lkm/   devtmpfs 垫片
+├── core/           droidspaces_core 入口 + 组件框架
+├── cgrouplimits/   pids + cpu + uart_guard 组件
+├── devtmpfs_lkm/   devtmpfs 组件
 ├── devtmpfs/       它的移植源码
-├── net_ip6nat/     ip6table_nat
+├── net_ip6nat/     ip6nat 组件（IPv6 NAT）
 ├── netfilter/      共用的 netfilter 辅助
 ├── userns/         PID/IPC 命名空间移植
 ├── compat/         版本兼容层
@@ -698,7 +704,12 @@ src/
 └── gki-target.h    目标头文件
 ```
 
-`droid_lkm_cg` 由 `src/cgrouplimits/` 以 `-DDROID_COMPONENT_BUILD` 构建成一个模块：每个组件（`pids`、`cpu`、`uart_guard`）都提供 init/exit 对，由 `cg_main.c` 统一注册；`component_blacklist` 参数可在加载时跳过某个组件（`insmod droid_lkm_cg.ko component_blacklist=pids`）。组件启动失败会被跳过，只要还有一个成功，模块就保持可用。
+`droidspaces_core` 由 `src/core/`、`src/cgrouplimits/`、`src/devtmpfs_lkm/`、
+`src/net_ip6nat/` 与 `src/hk/` 以 `-DDROID_COMPONENT_BUILD` 合并构建成一个模块：
+每个组件（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`）都提供 init/exit 对，
+由 `core_main.c` 统一注册；`component_blacklist` 参数可在加载时跳过某个组件
+（`insmod droidspaces_core.ko component_blacklist=pids`）。组件启动失败会被跳过，
+只要还有一个成功，模块就保持可用。
 
 `ds_abi`（在 `src/abi/`）加载期从 BTF 解析结构布局，不可用时退回 `src/abi/fallback.c` 的每 KMI 兜底表——详见 [KMI 覆盖](docs/KMI-COVERAGE.zh-CN.md)。
 
@@ -712,7 +723,7 @@ src/
 |------|------|--------|
 | `lkm4ctr`（`vendor/` + `glue/`） | [cyanmint/lkm4ctr](https://github.com/cyanmint/lkm4ctr) | 见其 `copying.txt`；`vendor/kernel/` 源自 Linux，**GPL-2.0-only** |
 | `devtmpfs_lkm` / `macvlan` / `ip6table_nat` | [ai-luo2006/droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | GPL-2.0 |
-| `droid_lkm_cg` | pids 控制器的同项目 Plan B 移植 + 原创的时间片 CPU 配额 | GPL-2.0 |
+| `droidspaces_core`（`pids` / `cpu` / `uart_guard`） | pids 控制器的同项目 Plan B 移植 + 原创的时间片 CPU 配额 | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) —— 内核 hook 库，做了适配 | GPL-2.0 |
 | `uart_guard` | 原创 | GPL-2.0 |
 | `mali_nsfix` | 原创（kprobe ARM Mali DDK，见 `src/mali_nsfix/ORIGIN`） | GPL-2.0 |

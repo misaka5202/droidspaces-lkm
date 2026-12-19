@@ -8,8 +8,8 @@ Droidspaces 的 `--cpus` 与 `--pids-limit` 实际生效。
 真机验证：OPPO Find X7（MT6989，`6.1.157-android14-11`，KMI `android14-6.1`）。
 
 ```
-droid_lkm_pids.ko   移植自 ai-luo2006/droidspaces-6.12-pmb110 的 Plan B
-droid_lkm_cpu.ko    时间片限流，自研实现
+droidspaces_core.ko  pids 组件：移植自 ai-luo2006/droidspaces-6.12-pmb110 的 Plan B
+                     cpu 组件：时间片限流，自研实现
 ```
 
 ---
@@ -130,36 +130,39 @@ window reset, SIGCONT
 
 ## 加载
 
+两者都是 `droidspaces_core.ko` 的组件。只测限流时，用黑名单跳掉 devtmpfs 与
+IPv6 NAT 组件：
+
 ```bash
-su -c 'insmod /data/local/tmp/droid_lkm_pids.ko'
-su -c 'insmod /data/local/tmp/droid_lkm_cpu.ko'
+su -c 'insmod /data/local/tmp/droidspaces_core.ko devtmpfs_probe=2 component_blacklist=devtmpfs,ip6nat'
 
 # 卸载（先停止容器）
-su -c 'rmmod droid_lkm_cpu; rmmod droid_lkm_pids'
+su -c 'rmmod droidspaces_core'
 ```
 
-加载顺序无关。Droidspaces 创建容器时两个模块必须都在，否则限制写入失败后被跳过，需重启容器重试。
+加载顺序无关。Droidspaces 创建容器时模块必须已加载，否则限制写入失败后被跳过，需重启容器重试。要单独跳过 `pids` 或 `cpu`，把名字加进 `component_blacklist`，或在模块目录创建 `disable_pids` / `disable_cpu` 文件交给 `service.sh` 传入。
 
 ---
 
 ## 构建
 
-```bash
-# WSL，内核树位于 ~/zram/common（6.1.157）
-bash /mnt/c/nomount/wsl/build_pids.sh
-bash /mnt/c/nomount/wsl/build_cpu.sh
-```
-
-依赖：clang 20、已配置 `out/` 的内核树、从 `net_ip6nat/kr/` 复制到本目录的 KallRecon。
+`scripts/build_modules.sh <KMI> <KDIR> <WORKSPACE> <OUT>` 会把 `src/core/`、
+`src/cgrouplimits/`、`src/devtmpfs_lkm/`、`src/net_ip6nat/` 与 `src/hk/` 铺到同一个
+目录，构建 `droidspaces_core-<KMI>.ko`。
 
 ## 文件
 
 ```
 src/cgrouplimits/
-├── Makefile
 ├── pids_mod.c          pids 仿真（6.12 Plan B 移植，显示层附加 "cpu"）
 ├── cpu_mod.c           cpu.max 时间片限流
-└── kr/                 KallRecon（复制自 net_ip6nat/kr）
+├── uart_guard.c        tty 属性读取保护组件
+└── common.c/.h         共用的 cgroup 布局校验与 hk 初始化胶水
+
+src/core/
+├── Makefile            droidspaces_core 构建定义
+├── core_main.c         组件表入口
+└── component.c/.h      组件生命周期与 component_blacklist
 ```
 
 ## 共用部分（`common.c`）
