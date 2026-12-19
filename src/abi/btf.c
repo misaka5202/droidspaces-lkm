@@ -221,6 +221,7 @@ const struct ds_abi_btf *ds_abi_btf_find(const char *name)
 	static struct ds_abi_btf found;
 	u32 i;
 
+	found.id = 0;
 	for (i = 1; i < ds_abi_count; i++) {
 		const struct ds_abi_type *t = type_at(i);
 
@@ -243,7 +244,7 @@ static u32 type_size(u32 id, unsigned depth)
 	const struct ds_abi_type *t;
 	u32 n;
 
-	if (!id || depth > 128)
+	if (!id || id >= ds_abi_count || depth > 128)
 		return 0;
 	t = type_at(id);
 	n = rd32(t->p + 8);
@@ -274,11 +275,14 @@ static u32 type_size(u32 id, unsigned depth)
 static int field_at(u32 id, const char *name, u64 base, unsigned depth,
 		    u32 *offset_bits)
 {
-	const struct ds_abi_type *t = type_at(id);
+	const struct ds_abi_type *t;
 	u32 i;
 
 	if (depth > 64)
 		return -EINVAL;
+	if (id >= ds_abi_count)
+		return -EINVAL;
+	t = type_at(id);
 	if (t->kind != DS_ABI_KIND_STRUCT && t->kind != DS_ABI_KIND_UNION)
 		return -ENOENT;
 	for (i = 0; i < t->vlen; i++) {
@@ -288,6 +292,8 @@ static int field_at(u32 id, const char *name, u64 base, unsigned depth,
 		u32 moff = rd32(m + 8);
 		int err;
 
+		if (mtype >= ds_abi_count)
+			return -EINVAL;
 		if (t->kflag)
 			moff &= 0xffffff;
 		if (!*mname &&

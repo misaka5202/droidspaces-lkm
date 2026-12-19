@@ -138,7 +138,7 @@ static int __init abi_probe_init(void)
 {
 	int match = 0, mismatch = 0, missing = 0;
 	const struct ds_abi_btf *ipc;
-	unsigned int i;
+	size_t i;
 	void *blob;
 	size_t size;
 	int err;
@@ -175,6 +175,8 @@ static int __init abi_probe_init(void)
 		}
 		if (off == c->offset_bits) {
 			match++;
+			pr_info("ABI-BTF struct=%s field=%s offset=%u match=yes\n",
+				c->strct, c->field, off);
 			continue;
 		}
 		mismatch++;
