@@ -27,6 +27,11 @@ on:
         required: false
         type: string
         default: 'lkm4ctr'
+      drop_versions:
+        description: '先去掉 __versions 再加载（单二进制支柱 3）/ Drop __versions before loading'
+        required: false
+        type: string
+        default: '0'
 
 permissions:
   contents: read
@@ -190,6 +195,8 @@ jobs:
           ls -la /tmp/abi/abi_probe.ko
 
       - name: Build init and initramfs
+        env:
+          DROP_VERSIONS: ${{ inputs.drop_versions }}
         run: |
           set -euxo pipefail
           MODS="$GITHUB_WORKSPACE/qemu-mods"
@@ -214,6 +221,18 @@ jobs:
             esac
             cp "$f" "$MODS/$p-$n"
           done
+
+          # 可选：加载前去掉 __versions，验证「没有 CRC 表也能加载」这根单二进制支柱。
+          # vermagic 保持原样，所以这仍然是对同一个 KMI 的测试。
+          # Optional: drop __versions before loading, to prove that pillar of
+          # the single-binary plan. The vermagic is untouched, so this is
+          # still a test against the same KMI.
+          if [ "${DROP_VERSIONS:-0}" = "1" ]; then
+            echo ">>> DROP_VERSIONS=1: neutralizing __versions in $MODS"
+            for _m in "$MODS"/*.ko; do
+              python3 "$GITHUB_WORKSPACE/tools/rewrite_ko.py" --drop-versions "$_m"
+            done
+          fi
 
           # kprobe 覆盖探针最后加载（目标列表已编译进模块）。
           # The kprobe coverage probe loads last (the target list is compiled in).
