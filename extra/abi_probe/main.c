@@ -87,24 +87,21 @@ static const char *const ipc_fields[] = {
 static ssize_t abi_kernel_read(struct file *f, loff_t *pos, void *buf,
 			       size_t count)
 {
+	union {
+		typeof(kernel_read) *fn;
+		int (*old)(struct file *, loff_t, char *, unsigned long);
+		ssize_t (*new)(struct file *, void *, size_t, loff_t *);
+	} u = { .fn = kernel_read };
 	ssize_t n;
 
 	if (__builtin_types_compatible_p(typeof(kernel_read),
 					 int (struct file *, loff_t, char *,
 					      unsigned long))) {
-		int (*read_old)(struct file *, loff_t, char *, unsigned long) =
-			(int (*)(struct file *, loff_t, char *, unsigned long))
-			kernel_read;
-
-		n = read_old(f, *pos, buf, count);
+		n = u.old(f, *pos, buf, count);
 		if (n > 0)
 			*pos += n;
 	} else {
-		ssize_t (*read_new)(struct file *, void *, size_t, loff_t *) =
-			(ssize_t (*)(struct file *, void *, size_t, loff_t *))
-			kernel_read;
-
-		n = read_new(f, buf, count, pos);
+		n = u.new(f, buf, count, pos);
 	}
 	return n;
 }
@@ -174,6 +171,14 @@ static int __init abi_probe_init(void)
 	size_t size;
 	int err;
 
+	/*
+	 * Print the DDK compile-time offsets even without BTF: they are the
+	 * only source for a kernel whose static table still has to be filled.
+	 */
+	for (i = 0; i < ARRAY_SIZE(abi_checks); i++)
+		pr_info("ABI-OFFSET struct=%s field=%s offset=%u\n",
+			abi_checks[i].strct, abi_checks[i].field,
+			abi_checks[i].offset_bits);
 	err = abi_read_btf(&blob, &size);
 	if (err) {
 		pr_info("ABI-BTF btf=absent err=%d\n", err);
@@ -255,9 +260,8 @@ fallback:
 		pr_info("ABI-FALLBACK struct=%s field=%s offset=%u expected=%u match=no\n",
 			c->strct, c->field, off, c->offset_bits);
 	}
-	if (match || mismatch)
-		pr_info("ABI-FALLBACK summary checked=%zu match=%d mismatch=%d missing=%d\n",
-			ARRAY_SIZE(abi_checks), match, mismatch, missing);
+	pr_info("ABI-FALLBACK summary checked=%zu match=%d mismatch=%d missing=%d\n",
+		ARRAY_SIZE(abi_checks), match, mismatch, missing);
 	return 0;
 }
 
