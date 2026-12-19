@@ -115,6 +115,14 @@ class Elf:
                 return value
         return None
 
+    def vermagic_location(self):
+        """Absolute file offset of the vermagic value and its field length."""
+        s = self.find(".modinfo")
+        for key, value, off in self.entries():
+            if key == "vermagic":
+                return s.offset + off + len("vermagic="), len(value) + 1
+        raise KoError("no vermagic entry in .modinfo")
+
     def set_vermagic(self, new):
         s = self.find(".modinfo")
         for key, value, off in self.entries():
@@ -174,6 +182,8 @@ def cmd_print(path):
         print("__versions  neutralized (SHT_NULL, no data)")
     else:
         print(f"__versions  present ({versions.size} bytes, {versions.size // 64} symbols)")
+    offset, length = elf.vermagic_location()
+    print(f"vmagic at   file offset {offset}, field {length} bytes")
     for name in (".modinfo", ".text", ".rodata"):
         s = elf.find(name)
         if s is not None:
@@ -246,6 +256,12 @@ def selftest():
         ok(True, "overlong vermagic is refused")
     ok(Elf(bytes(elf.data)).vermagic() == new, "re-parses after the edits")
 
+    located = Elf(build_fixture(old))
+    offset, length = located.vermagic_location()
+    raw = bytes(located.data)
+    ok(raw[offset:offset + len(old)] == old.encode(), "locates the vermagic value")
+    ok(length == len(old) + 1, "field length includes the NUL")
+
     no_versions = Elf(build_fixture(old, with_versions=False))
     ok(no_versions.drop_versions() is False, "drop on a ko without __versions is a no-op")
     ok(no_versions.vermagic() == old, "untouched vermagic stays")
@@ -263,6 +279,8 @@ def main(argv):
     ap.add_argument("--drop-versions", action="store_true",
                     help="neutralize the __versions section")
     ap.add_argument("-o", "--output", help="output path (default: edit in place)")
+    ap.add_argument("--locate", action="store_true",
+                    help="print the vermagic file offset and field length for shell patching")
     ap.add_argument("--selftest", action="store_true", help="run the built-in test")
     a = ap.parse_args(argv)
 
@@ -272,8 +290,14 @@ def main(argv):
         ap.error("a .ko is required (or --selftest)")
     if a.show:
         cmd_print(a.ko)
-        if not (a.vermagic or a.drop_versions):
+        if not (a.vermagic or a.drop_versions or a.locate):
             return 0
+    if a.locate:
+        offset, length = load(a.ko).vermagic_location()
+        print(f"VERMAGIC_OFFSET={offset}")
+        print(f"VERMAGIC_FIELD={length}")
+    if a.locate and not (a.vermagic or a.drop_versions):
+        return 0
     if not (a.vermagic or a.drop_versions):
         ap.error("nothing to do: pass --vermagic and/or --drop-versions")
 

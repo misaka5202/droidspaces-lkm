@@ -193,5 +193,8 @@ py -3 tools/rewrite_ko.py --vermagic '<target vermagic>' --drop-versions foo.ko 
 - Everything else stays byte for byte as built: the runtime ABI check
   (`ds_abi` sentinels / `ABI-CHECK`) is still what proves the target kernel's
   layout matches.
-- `--selftest` builds a synthetic ELF in memory and checks 12 invariants, no
+- `--locate` prints `VERMAGIC_OFFSET` / `VERMAGIC_FIELD`, so an installer
+  without Python can patch the string with `dd conv=notrunc` (the field is
+  NUL padded, so a shorter string is safe).
+- `--selftest` builds a synthetic ELF in memory and checks 14 invariants, no
   kernel needed.
