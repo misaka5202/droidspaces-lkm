@@ -255,5 +255,18 @@ if command -v cc >/dev/null 2>&1; then
         || die "ABI host 测试失败 / ABI host tests failed"
 fi
 
+# 12) README 的模块表必须列出 extra/ 下的每个产品模块（探针除外）。
+#     The README module table must list every product module under extra/
+#     (the coverage probes are not products).
+_mods=$(grep -hoE 'obj-m :?= .*' extra/*/Makefile | sed -E 's/obj-m :?= //' \
+    | tr ' ' '\n' | sed -E 's/\.o$/.ko/' | grep -v '_probe\.ko$' | sort -u)
+for _doc in README.md README.zh-CN.md; do
+    [ -f "$_doc" ] || continue
+    for _m in $_mods; do
+        grep -qF "\`$_m\`" "$_doc" \
+            || die "README 缺少模块 / README misses module: $_m ($_doc)"
+    done
+done
+
 [ "$fail" -eq 0 ] && echo "static-check: all checks passed"
 exit "$fail"
