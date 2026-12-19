@@ -73,41 +73,6 @@
       </div>
     </section>
 
-    <!-- 切换路线 -->
-    <section id="view-route" class="page">
-      <h1 class="page-title" data-i18n="route.title">Display route</h1>
-      <p class="page-desc" data-i18n="route.desc">Choose the rendering path on Mali. Takes effect after reboot.</p>
-
-      <div class="stack" id="route-options">
-        <button type="button" class="opt" data-route="auto">
-          <span class="opt-icon"><svg class="ic"><use href="#i-auto"/></svg></span>
-          <span class="opt-text">
-            <b data-i18n="route.auto.name">Auto (current behaviour)</b>
-            <small data-i18n="route.auto.desc">Load mali_nsfix automatically; load vkms only with enable_vkms.</small>
-          </span>
-          <span class="chip off" data-chip>—</span>
-        </button>
-        <button type="button" class="opt" data-route="anland6">
-          <span class="opt-icon"><svg class="ic"><use href="#i-six"/></svg></span>
-          <span class="opt-text">
-            <b data-i18n="route.anland6.name">Anland 6.x</b>
-            <small data-i18n="route.anland6.desc">/dev/mali0 + mali_nsfix; never loads vkms.</small>
-          </span>
-          <span class="chip off" data-chip>—</span>
-        </button>
-        <button type="button" class="opt" data-route="desktop5">
-          <span class="opt-icon"><svg class="ic"><use href="#i-desk"/></svg></span>
-          <span class="opt-text">
-            <b data-i18n="route.desktop5.name">Standard desktop 5.x</b>
-            <small data-i18n="route.desktop5.desc">Loads vkms render node; does not load mali_nsfix.</small>
-          </span>
-          <span class="chip off" data-chip>—</span>
-        </button>
-      </div>
-
-      <button type="button" class="btn btn-block" id="apply-route" data-i18n="route.apply">Apply (reboot required)</button>
-    </section>
-
     <!-- 模块开关 -->
     <section id="view-modules" class="page">
       <h1 class="page-title" data-i18n="modules.title">Module load switches</h1>
@@ -179,10 +144,6 @@
     <button type="button" class="tab is-active" data-target="view-home">
       <span class="tab-pill"><svg class="ic"><use href="#i-home"/></svg></span>
       <span class="tab-label" data-i18n="tab.home">Home</span>
-    </button>
-    <button type="button" class="tab" data-target="view-route">
-      <span class="tab-pill"><svg class="ic"><use href="#i-route"/></svg></span>
-      <span class="tab-label" data-i18n="tab.route">Route</span>
     </button>
     <button type="button" class="tab" data-target="view-modules">
       <span class="tab-pill"><svg class="ic"><use href="#i-layers"/></svg></span>

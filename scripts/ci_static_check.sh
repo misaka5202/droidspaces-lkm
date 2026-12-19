@@ -78,17 +78,13 @@ for f in module/webroot/index.html module/webroot/index.js module/webroot/styles
 done
 grep -q 'auto' module/route || die "module/route 默认值应为 auto"
 # WebUI 结构：底栏页签（≥4，含模块页）+ 四个基础视图 + 语言菜单
-for v in view-home view-route view-diag view-about; do
+for v in view-home view-diag view-about; do
     grep -q "id=\"$v\"" module/webroot/index.html || die "WebUI 缺少视图 $v"
 done
 [ "$(grep -c 'class="tab' module/webroot/index.html)" -ge 4 ] \
     || die "WebUI 底栏不足四个页签"
 grep -q 'id="lang-menu"' module/webroot/index.html \
     || die "WebUI 缺少语言菜单（md-menu）"
-grep -q 'hideRouteTabIfNotMtk' module/webroot/index.js \
-    || die "WebUI 缺少非 MTK 隐藏路线页签的逻辑"
-grep -q 'platformIsMtk' module/webroot/index.js \
-    || die "WebUI 缺少平台判定 platformIsMtk"
 grep -q 'route_keytest' module/customize.sh \
     || die "customize.sh 缺少安装期音量键选择 route_keytest"
 grep -q 'ROUTE=$(cat' module/service.sh \

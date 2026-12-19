@@ -217,19 +217,6 @@ function parseKv(stdout) {
 /* ======================= 渲染 ======================= */
 
 let lastHome = null;
-let selectedRoute = 'auto';
-// 每个模块的开关意图：'' = 跟随默认/路线，'1' = 强制加载，'0' = 强制不加载。
-// 只在「模块」页刷新时由 ko_switch 内容初始化；用户改动后驻留在内存，
-// 点「应用」才落盘 —— 与路线页 selectedRoute 的模式一致。
-let moduleSel = {};
-let lastModules = null;
-
-function setNode(id, on, yesKey, noKey) {
-  const el = $(id);
-  el.textContent = t(on ? yesKey : noKey);
-  el.classList.toggle('ok', on);
-}
-
 function renderHome(d) {
   lastHome = d;
   const route = ROUTES.includes(d.route) ? d.route : 'auto';
@@ -255,19 +242,6 @@ function renderHome(d) {
     const on = d[`mod:${m}`] === 'yes';
     return `<span class="chip ${on ? 'on' : 'off'}">${m}</span>`;
   }).join('');
-}
-
-function markSelected(route) {
-  selectedRoute = route;
-  document.querySelectorAll('.opt').forEach((el) => {
-    const on = el.dataset.route === route;
-    el.classList.toggle('is-on', on);
-    const chip = el.querySelector('[data-chip]');
-    if (chip) {
-      chip.textContent = on ? t('route.selected') : '—';
-      chip.className = `chip ${on ? 'on' : 'off'}`;
-    }
-  });
 }
 
 /* 模块开关页渲染：每行 [名称 + 加载状态] + [默认/开/关] 三段选择。
@@ -402,7 +376,6 @@ async function refreshHome() {
   const r = await sh(HOME_CMD);
   const d = parseKv(r.stdout);
   renderHome(d);
-  markSelected(ROUTES.includes(d.route) ? d.route : 'auto');
 }
 
 async function refreshDiag() {
@@ -452,13 +425,6 @@ function toast(msg) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
-}
-
-async function applyRoute() {
-  if (!ROUTES.includes(selectedRoute)) return;
-  const r = await sh(`mkdir -p ${MOD} && printf '%s\\n' '${selectedRoute}' > ${MOD}/route`);
-  toast(t(r.errno === 0 ? 'toast.saved' : 'toast.saveFailed'));
-  await refreshHome();
 }
 
 async function copyDiag() {
@@ -512,7 +478,6 @@ async function changeLang(code) {
   await setLang(code);
   applyI18n();
   markLang();
-  markSelected(selectedRoute);
   if (lastHome) renderHome(lastHome);
   if (lastModules) renderModules(lastModules);
   $('appbar-title').textContent = t(`tab.${currentView.replace('view-', '')}`);
@@ -522,28 +487,12 @@ async function changeLang(code) {
  * 非 MTK（含高通等）隐藏「切换路线」底栏：路线只对 Mali 有意义，
  * 装到别的平台只会让人误以为可以切换。
  */
-async function platformIsMtk() {
-  const r = await sh([
-    'getprop ro.board.platform',
-    'getprop ro.soc.model',
-    'getprop ro.hardware'
-  ].join('; '));
-  const s = String(r.stdout || '').toLowerCase();
-  return /mtk|mediatek|(^|[^a-z])mt[0-9]/.test(s);
-}
-
-function hideRouteTabIfNotMtk() {
-  const tab = document.querySelector('.tab[data-target="view-route"]');
-  if (tab) tab.remove();
-}
-
 /* ======================= 启动 ======================= */
 
 (async function boot() {
   await setLang(pickLang());
   applyI18n();
   buildLangSelect();
-  if (!(await platformIsMtk())) hideRouteTabIfNotMtk();
   document.querySelectorAll('#ui-switch .seg-btn').forEach((b) => {
     b.addEventListener('click', () => applyUi(b.dataset.ui));
   });
@@ -552,11 +501,7 @@ function hideRouteTabIfNotMtk() {
   document.querySelectorAll('.tab').forEach((el) => {
     el.addEventListener('click', () => switchView(el.dataset.target));
   });
-  document.querySelectorAll('.opt').forEach((el) => {
-    el.addEventListener('click', () => markSelected(el.dataset.route));
-  });
   $('scroller').addEventListener('scroll', syncAppbar, { passive: true });
-  $('apply-route').addEventListener('click', applyRoute);
   $('apply-modules').addEventListener('click', applyModules);
   $('copy-diag').addEventListener('click', copyDiag);
   $('pack5').addEventListener('click', () => openLink(PACK5));
