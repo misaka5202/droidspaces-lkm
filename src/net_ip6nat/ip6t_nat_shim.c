@@ -48,7 +48,12 @@ static bool nat_warned;
  * 不读 /proc/kallsyms（kptr_restrict=2 时内核态读也是 0），
  * 而是用 KallRecon 恢复内核自己的 kallsyms_lookup_name 再按名字查。
  */
+#ifdef DROID_COMPONENT_BUILD
+/* Called from the non-__init component init when merged into droidspaces_core. */
+int droid_nat_shim_resolve(void)
+#else
 int __init droid_nat_shim_resolve(void)
+#endif
 {
 	static const struct {
 		const char *name;

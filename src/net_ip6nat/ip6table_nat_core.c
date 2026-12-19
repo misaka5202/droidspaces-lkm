@@ -224,7 +224,11 @@ static struct pernet_operations ip6table_nat_net_ops = {
 	.size	= sizeof(struct ip6table_nat_pernet),
 };
 
+#ifdef DROID_COMPONENT_BUILD
+int droid_nat_shim_resolve(void);
+#else
 int __init droid_nat_shim_resolve(void);
+#endif
 
 #ifdef DROID_COMPONENT_BUILD
 int droid_ip6nat_component_init(void)
