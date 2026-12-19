@@ -700,9 +700,11 @@ src/
 └── gki-target.h    目标头文件
 ```
 
-`droidspaces_core` 由 `src/core/`、`src/cgrouplimits/`、`src/devtmpfs_lkm/`、
-`src/net_ip6nat/` 与 `src/hk/` 以 `-DDROID_COMPONENT_BUILD` 合并构建成一个模块：
-每个组件（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`）都提供 init/exit 对，
+`droidspaces_core` 由 `src/core/`、`src/lkm4ctr/`、`src/cgrouplimits/`、
+`src/devtmpfs_lkm/`、`src/net_ip6nat/`、内核树的 `drivers/net/macvlan.c` 与
+`src/hk/` 以 `-DDROID_COMPONENT_BUILD` 合并构建成一个模块：
+每个组件（`lkm4ctr`、`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`、
+`macvlan`）都提供 init/exit 对，
 由 `core_main.c` 统一注册；`component_blacklist` 参数可在加载时跳过某个组件
 （`insmod droidspaces_core.ko component_blacklist=pids`）。组件启动失败会被跳过，
 只要还有一个成功，模块就保持可用。

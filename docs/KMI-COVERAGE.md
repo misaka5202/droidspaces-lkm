@@ -26,7 +26,7 @@ Every KMI is compiled against **its own kernel tree** (the DDK image's
 | Module | Source |
 |--------|--------|
 | `vkms` | `drivers/gpu/drm/vkms/` + the `DRIVER_RENDER` patch + CRC/DEBUG_FS stubbing |
-| `droidspaces_core` | `src/core/` + `src/lkm4ctr/` (vendored upstream)  + `src/cgrouplimits/` (pids + cpu + uart_guard) + `src/devtmpfs_lkm/` + `src/net_ip6nat/` (three signature branches: 5.10 / 5.15 / 6.1+) + `drivers/net/macvlan.c` (copied from the kernel tree, rewritten by `scripts/patch_macvlan.py`) + `src/hk/` |
+| `droidspaces_core` | `src/core/` + `src/lkm4ctr/` (vendored upstream) + `src/cgrouplimits/` (pids + cpu + uart_guard) + `src/devtmpfs_lkm/` + `src/net_ip6nat/` (three signature branches: 5.10 / 5.15 / 6.1+) + `drivers/net/macvlan.c` (copied from the kernel tree, rewritten by `scripts/patch_macvlan.py`) + `src/hk/` |
 | `mali_nsfix` | `src/mali_nsfix/` (kprobe, no version-dependent code; auto-loads on Mali only; self-checks the `struct module` layout before arming) |
 | `vkms` | kernel-tree source + patch; **not loaded by default**, needs `enable_vkms` |
 

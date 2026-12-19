@@ -804,10 +804,11 @@ src/
 └── gki-target.h    the target header
 ```
 
-`droidspaces_core` is one module built from `src/core/`, `src/cgrouplimits/`,
-`src/devtmpfs_lkm/`, `src/net_ip6nat/` and `src/hk/` with
-`-DDROID_COMPONENT_BUILD`: every component (`pids`, `cpu`, `uart_guard`,
-`devtmpfs`, `ip6nat`) exposes an init/exit pair that `core_main.c` registers, and
+`droidspaces_core` is one module built from `src/core/`, `src/lkm4ctr/`,
+`src/cgrouplimits/`, `src/devtmpfs_lkm/`, `src/net_ip6nat/`, the kernel tree's
+`drivers/net/macvlan.c` and `src/hk/` with `-DDROID_COMPONENT_BUILD`: every
+component (`lkm4ctr`, `pids`, `cpu`, `uart_guard`, `devtmpfs`, `ip6nat`,
+`macvlan`) exposes an init/exit pair that `core_main.c` registers, and
 the `component_blacklist` parameter skips one at load time
 (`insmod droidspaces_core.ko component_blacklist=pids`). A component that fails
 to start is skipped; the module stays up while at least one succeeded.
