@@ -15,7 +15,6 @@
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
-#include <linux/version.h>
 #include <linux/vmalloc.h>
 
 #include "btf.h"
@@ -79,6 +78,37 @@ static const char *const ipc_fields[] = {
 	"ids", "user_ns", "ns",
 };
 
+/*
+ * kernel_read is (file, offset, addr, count) before 5.11 and
+ * (file, buf, count, pos) after it, but Android backports the new form into
+ * older trees, so the version is not a reliable discriminator: ask the
+ * compiler which prototype is in effect.
+ */
+static ssize_t abi_kernel_read(struct file *f, loff_t *pos, void *buf,
+			       size_t count)
+{
+	ssize_t n;
+
+	if (__builtin_types_compatible_p(typeof(kernel_read),
+					 int (struct file *, loff_t, char *,
+					      unsigned long))) {
+		int (*read_old)(struct file *, loff_t, char *, unsigned long) =
+			(int (*)(struct file *, loff_t, char *, unsigned long))
+			kernel_read;
+
+		n = read_old(f, *pos, buf, count);
+		if (n > 0)
+			*pos += n;
+	} else {
+		ssize_t (*read_new)(struct file *, void *, size_t, loff_t *) =
+			(ssize_t (*)(struct file *, void *, size_t, loff_t *))
+			kernel_read;
+
+		n = read_new(f, buf, count, pos);
+	}
+	return n;
+}
+
 static int abi_read_btf(void **bufp, size_t *sizep)
 {
 	struct file *f;
@@ -116,15 +146,7 @@ static int abi_read_btf(void **bufp, size_t *sizep)
 			buf = grown;
 			cap *= 2;
 		}
-		/*
-		 * kernel_read switched from (file, offset, addr, count) to
-		 * (file, buf, count, pos) in 5.11.
-		 */
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
-		n = kernel_read(f, pos, (char *)buf + used, cap - used);
-#else
-		n = kernel_read(f, buf + used, cap - used, &pos);
-#endif
+		n = abi_kernel_read(f, &pos, buf + used, cap - used);
 		if (n < 0) {
 			err = n;
 			break;
@@ -132,9 +154,6 @@ static int abi_read_btf(void **bufp, size_t *sizep)
 		if (!n)
 			break;
 		used += n;
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
-		pos += n;
-#endif
 	}
 	filp_close(f, NULL);
 	if (err) {
@@ -250,3 +269,10 @@ module_init(abi_probe_init);
 module_exit(abi_probe_exit);
 MODULE_DESCRIPTION("Droidspaces ABI probe");
 MODULE_LICENSE("GPL");
+#ifdef MODULE_IMPORT_NS
+/*
+ * Android GKI puts filp_open/kernel_read in a symbol namespace; importing it
+ * is required on 5.15 and harmless where it is not enforced.
+ */
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
