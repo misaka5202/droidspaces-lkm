@@ -524,7 +524,13 @@ jobs:
       - name: Boot
         run: |
           set -uo pipefail
-          cp cross/initramfs-cross.cpio.gz qemu-out/initramfs.cpio.gz
+          # download-artifact 保留上传时的相对路径，文件可能在 cross/qemu-out/ 下。
+          # download-artifact keeps the uploaded relative path, so the file
+          # may sit under cross/qemu-out/.
+          INITRD=$(find cross -name initramfs-cross.cpio.gz | head -1)
+          test -n "$INITRD"
+          echo ">>> cross initramfs: $INITRD"
+          cp "$INITRD" qemu-out/initramfs.cpio.gz
           timeout --signal=KILL 240 qemu-system-aarch64 \
             -M virt -cpu max -m 2048 -smp 2 -nographic -no-reboot \
             -kernel qemu-out/Image \
