@@ -9,6 +9,7 @@
 #include <linux/moduleparam.h>
 #include <linux/printk.h>
 #include <linux/string.h>
+#include <linux/uaccess.h>
 
 #include "hk.h"
 #include "hk_ptr.h"
@@ -243,6 +244,105 @@ __nocfi noinline unsigned long hk_resolve_data(const char *name)
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;
 	return 0;
+}
+
+/*
+ * Decode fallback for a data symbol no table names. FN is a function the
+ * consumer knows reads the object, so its address comes from the same kprobe
+ * lookup as any function symbol, and the first instructions are decoded for
+ * ADRP-based references. CHECK is the consumer's own test of a candidate: only
+ * it can tell the wanted object from the other globals FN touches, so a wrong
+ * decode is simply rejected.
+ */
+#define HK_SCAN_INSNS 256
+
+static long hk_scan_imm21(u32 insn)
+{
+	long imm = (long)((((insn >> 5) & 0x7FFFF) << 2) | ((insn >> 29) & 3));
+
+	return (imm << 43) >> 43;
+}
+
+unsigned long hk_resolve_data_scan(const char *fn, bool (*check)(unsigned long addr))
+{
+	u32 insns[HK_SCAN_INSNS];
+	unsigned long page[32];
+	unsigned long base, found = 0;
+	int i;
+
+	if (!fn || !check)
+		return 0;
+	base = hk_kprobe_lookup(fn);
+	if (!base)
+		return 0;
+	if (copy_from_kernel_nofault(insns, (void *)base, sizeof(insns)))
+		return 0;
+	memset(page, 0, sizeof(page));
+	for (i = 0; i < HK_SCAN_INSNS; i++) {
+		u32 in = insns[i];
+		unsigned long pc = base + 4 * (unsigned long)i;
+		unsigned long addr, rn, off;
+
+		/* ADRP Rd, page */
+		if ((in & 0x9F000000) == 0x90000000) {
+			page[in & 0x1F] = (pc & ~0xFFFUL) +
+				((unsigned long)hk_scan_imm21(in) << 12);
+			continue;
+		}
+		/* ADD (immediate, 64-bit) Rd, Rn, #imm */
+		if ((in & 0xFF800000) == 0x91000000) {
+			rn = page[(in >> 5) & 0x1F];
+			off = (in >> 10) & 0xFFF;
+			if ((in >> 22) & 1)
+				off <<= 12;
+			addr = rn + off;
+			if (rn && check(addr)) {
+				found = addr;
+				break;
+			}
+			continue;
+		}
+		/* LDR (unsigned offset) Wt/Xt, [Xn, #imm] */
+		if ((in & 0xFFC00000) == 0xF9400000 ||
+		    (in & 0xFFC00000) == 0xB9400000) {
+			rn = page[(in >> 5) & 0x1F];
+			off = (in >> 10) & 0xFFF;
+			off <<= ((in >> 30) & 1) ? 3 : 2;
+			addr = rn + off;
+			if (rn && check(addr)) {
+				found = addr;
+				break;
+			}
+			continue;
+		}
+		/* LDR (literal) Xt, label: the address sits in the literal */
+		if ((in & 0xFF000000) == 0x58000000) {
+			unsigned long val = 0;
+			long imm = (long)((in >> 5) & 0x7FFFF);
+
+			imm = (imm << 43) >> 43;
+			off = (unsigned long)(imm << 2);
+			if (!copy_from_kernel_nofault(&val, (void *)(pc + off),
+						      sizeof(val)) &&
+			    check(val)) {
+				found = val;
+				break;
+			}
+		}
+	}
+	return found;
+}
+
+static bool hk_scan_is_cfg(unsigned long addr)
+{
+	return addr == (unsigned long)&g_cfg;
+}
+
+unsigned long hk_resolve_scan_selftest(unsigned long *expect)
+{
+	if (expect)
+		*expect = (unsigned long)&g_cfg;
+	return hk_resolve_data_scan("hk_resolve", hk_scan_is_cfg);
 }
 
 int hk_init(const struct hk_cfg *cfg)

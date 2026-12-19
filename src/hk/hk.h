@@ -32,6 +32,20 @@ unsigned long hk_resolve(const char *name);
  * instructions at a data address are data and can decode as a bare branch
  */
 unsigned long hk_resolve_data(const char *name);
+/*
+ * last resort for a data symbol no table names: FN is a function the consumer
+ * knows reads the object, CHECK is the consumer's own test of a candidate
+ * address. the first instructions of FN are decoded for ADRP-based references
+ * and every candidate goes through CHECK, so a wrong decode is rejected.
+ * returns the first accepted address, or 0
+ */
+unsigned long hk_resolve_data_scan(const char *fn,
+				   bool (*check)(unsigned long addr));
+/*
+ * self-test of the decode fallback: finds g_cfg from hk_resolve itself. the
+ * expected address is written to *expect when it is not NULL
+ */
+unsigned long hk_resolve_scan_selftest(unsigned long *expect);
 
 /*
  * the consumers run their own exit, the library only counts the failures it was

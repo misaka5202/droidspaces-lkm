@@ -208,6 +208,18 @@ static int __init probe_coverage_init(void)
 	 */
 	pr_info("KPROBE-EARLY hk_fixture_symbol=%lx\n",
 		hk_resolve_data("hk_fixture_symbol"));
+	/*
+	 * Decode fallback: find g_cfg from the instructions of hk_resolve
+	 * itself. The expected address comes back with the answer, so a
+	 * mismatch names both values.
+	 */
+	{
+		unsigned long expect = 0;
+		unsigned long got = hk_resolve_scan_selftest(&expect);
+
+		pr_info("KPROBE-SCAN selftest=%lx expect=%lx %s\n", got, expect,
+			got && got == expect ? "OK" : "MISMATCH");
+	}
 
 	poc_run();
 	return 0;

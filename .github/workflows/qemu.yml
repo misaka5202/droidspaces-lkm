@@ -366,6 +366,11 @@ jobs:
             echo "::error::安装期符号表没有生效 / the install-time symbol table was not used"
             exit 1
           fi
+          # the decode fallback must find a data object from a function's code
+          if ! grep -qE 'KPROBE-SCAN .*OK' kprobe-coverage.txt; then
+            echo "::error::指令解码兜底没有找到数据符号 / the decode fallback found no data symbol"
+            exit 1
+          fi
 
       - name: Extract ABI coverage
         run: |
