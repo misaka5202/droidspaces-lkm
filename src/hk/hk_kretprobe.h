@@ -29,7 +29,9 @@ struct hk_kretprobe {
  *
  * the target has to return. a function that never returns leaks one instance
  * per call until maxactive runs out, and the probe then misses returns instead
- * of failing the install. a hot target other cores execute during
+ * of failing the install. maxactive defaults to four instances per core
+ * (nr_cpu_ids * 4) unless the caller set one, and hk_kretprobe_missed reports
+ * the returns the kernel had to skip. a hot target other cores execute during
  * installation still belongs here, never to hk_inline_hook
  */
 int hk_kretprobe_install(struct hk_kretprobe *h, const char *sym,
@@ -75,8 +77,17 @@ void hk_kretprobe_exit(void);
  */
 #ifdef HK_NO_KRETPROBE
 static inline unsigned int hk_kretprobe_pending(void) { return 0; }
+static inline unsigned int hk_kretprobe_missed(const struct hk_kretprobe *h)
+{
+	return 0;
+}
 #else
 unsigned int hk_kretprobe_pending(void);
+/*
+ * returns the target returned more often than maxactive allowed instances,
+ * the kernel counts every skipped return here; after remove it is frozen
+ */
+unsigned int hk_kretprobe_missed(const struct hk_kretprobe *h);
 #endif
 
 #endif

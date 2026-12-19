@@ -137,6 +137,14 @@ static int hk_kretprobe_add(struct hk_kretprobe *h)
 	if (!node)
 		return -ENOMEM;
 
+	/*
+	 * the kernel default is max(10, 2 * nr_cpu_ids); four instances per core
+	 * leaves room for a nested call on the same core, and a caller that set
+	 * its own value keeps it
+	 */
+	if (!h->rp.maxactive)
+		h->rp.maxactive = nr_cpu_ids * 4;
+
 	ret = call_register_kretprobe(&h->rp);
 	if (ret < 0) {
 		kfree(node);
@@ -145,8 +153,8 @@ static int hk_kretprobe_add(struct hk_kretprobe *h)
 	}
 
 	hk_kretprobe_track(node, h);
-	pr_info("[lkmhook] kretprobe %s @ 0x%lx\n", label,
-		(unsigned long)h->rp.kp.addr);
+	pr_info("[lkmhook] kretprobe %s @ 0x%lx maxactive=%u\n", label,
+		(unsigned long)h->rp.kp.addr, h->rp.maxactive);
 	return 0;
 }
 
@@ -250,11 +258,19 @@ void hk_kretprobe_exit(void)
 	spin_unlock_irqrestore(&g_kretprobe_lock, flags);
 
 	list_for_each_entry_safe(node, tmp, &pending, list) {
+		if (hk_kretprobe_missed(node->hook))
+			pr_warn("[lkmhook] kretprobe missed %u returns\n",
+				hk_kretprobe_missed(node->hook));
 		if (hk_kretprobe_drop(node->hook))
 			g_kretprobe_stuck++;
 		list_del(&node->list);
 		kfree(node);
 	}
+}
+
+unsigned int hk_kretprobe_missed(const struct hk_kretprobe *h)
+{
+	return h ? READ_ONCE(h->rp.nmissed) : 0;
 }
 
 unsigned int hk_kretprobe_pending(void)
