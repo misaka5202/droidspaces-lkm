@@ -244,5 +244,16 @@ for _pair in "README.md README.zh-CN.md"              "docs/ANLAND-DEPLOY.md doc
     [ "$(_hl "$1")" = "$(_hl "$2")" ]         || die "标题结构不一致 / heading structure differs: $1 vs $2"
 done
 
+# 11) ABI 工具：脚本语法必须正确，host 测试在有 cc 的机器上必须通过。
+#     ABI tools: scripts must parse, host tests must pass where cc exists.
+for _s in scripts/abi/*.py; do
+    python3 -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' "$_s" \
+        || die "ABI 脚本语法错误 / ABI script does not parse: $_s"
+done
+if command -v cc >/dev/null 2>&1; then
+    python3 tests/abi/test_check.py >/dev/null \
+        || die "ABI host 测试失败 / ABI host tests failed"
+fi
+
 [ "$fail" -eq 0 ] && echo "static-check: all checks passed"
 exit "$fail"
