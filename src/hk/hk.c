@@ -175,15 +175,18 @@ static unsigned long __nocfi hk_resolve_cfi(const char *name)
 typedef unsigned long (*hk_kallsyms_fn)(const char *name);
 
 static hk_kallsyms_fn g_kallsyms;
-static bool g_kallsyms_tried;
 
 static unsigned long __nocfi hk_kallsyms(const char *name)
 {
-	if (!g_kallsyms_tried) {
-		g_kallsyms_tried = true;
+	/*
+	 * only a success is cached: a miss here can be transient (the kprobe
+	 * lookup refuses while another resolution is in flight, or when irqs
+	 * are off), and caching it would disable this path for good
+	 */
+	if (!g_kallsyms) {
 		g_kallsyms = (hk_kallsyms_fn)hk_kprobe_lookup("kallsyms_lookup_name");
-		pr_info("[lkmhook] kallsyms walker %s\n",
-			g_kallsyms ? "ready" : "missing");
+		if (g_kallsyms)
+			pr_info("[lkmhook] kallsyms walker ready\n");
 	}
 	if (!g_kallsyms)
 		return 0;

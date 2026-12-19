@@ -106,7 +106,13 @@ unsigned long hk_kprobe_lookup(const char *name)
 	unsigned long addr = 0;
 	int ret;
 
-	if (!name || !*name || g_lookup_busy)
+	if (!name || !*name)
+		return 0;
+	/*
+	 * 嵌套或并发时直接放弃：调用方不缓存失败（见 hk_kallsyms），
+	 * 下一次会重试，不会把这条路径永久关掉
+	 */
+	if (g_lookup_busy)
 		return 0;
 	if (in_interrupt() || irqs_disabled())
 		return 0;
