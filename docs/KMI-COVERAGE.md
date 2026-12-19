@@ -2,7 +2,7 @@
 
 **English** | [简体中文](KMI-COVERAGE.zh-CN.md)
 
-**9 modules × 7 KMIs = 63/63, all present.**
+**8 modules × 7 KMIs = 56/56, all present.**
 
 | Module | 12-5.10 | 13-5.10 | 13-5.15 | 14-5.15 | 14-6.1 | 15-6.6 | 16-6.12 |
 |------|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -19,7 +19,7 @@ Download the combined `droidspaces-lkm-arm64-<version>.zip` (picks the right bui
 from the kernel release). `vkms` ships separately as `droidspaces-lkm-vkms-arm64-<version>.zip`.
 
 > **Do not trust the CI job status alone.** Since v0.1.20 the build fails the job
-> when any of the nine modules is missing, but before that a partial build could
+> when any of the eight modules is missing, but before that a partial build could
 > still show green. The authoritative check is the artifact list — see
 > [How to verify coverage](#how-to-verify-coverage).
 
@@ -204,3 +204,25 @@ modules load on android14-6.1 (run 50481943806), android13-5.15
 (50481948973) and android12-5.10 (50481954713), with the kprobe and ABI
 gates still passing. So shipping without `__versions` is viable; the
 vermagic is the remaining loader check.
+
+## Single binary per KMI, with a fallback ABI table
+
+Each KMI ships **one** `droidspaces_core.ko` (the module zip picks it by kernel
+release) and the same source tree builds every KMI. The structures the code
+walks - `task_struct`, `signal_struct`, `pid`, `mm_struct`, ... - differ between
+KMIs, so `ds_abi` resolves them at load time:
+
+- **BTF first.** When `/sys/kernel/btf/vmlinux` is readable, offsets, sizes and
+  member types are read from BTF by name. A kernel whose layout drifted from the
+  build tree is still handled, without a rebuild.
+- **Fallback table.** When BTF is missing or unreadable, `src/abi/fallback.c`
+  holds one table per KMI (`ds_abi_fallback_6_1`, `_5_15`, `_5_10`, ...),
+  generated from a verified run's `ABI-OFFSET` lines with
+  `tools/make-fallback.py`. A KMI whose table is incomplete is **refused**
+  instead of guessing an offset.
+- **One summary line per load:**
+  `ABI ... btf=present|absent types=N match=N mismatch=N fallback=<kmi> missing=N`.
+  `mismatch=0` is the pass condition; `fallback` names the table in use and
+  `missing` counts the offsets taken from it.
+- **KMI selection is exact at the version boundary** (`6.1` never matches
+  `6.12`), so a new kernel minor picks its own table, not the neighbouring one.

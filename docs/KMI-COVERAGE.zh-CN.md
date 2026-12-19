@@ -2,7 +2,7 @@
 
 [English](KMI-COVERAGE.md) | **简体中文**
 
-**9 个模块 × 7 个 KMI = 63/63，全部齐全。**
+**8 个模块 × 7 个 KMI = 56/56，全部齐全。**
 
 | 模块 | 12-5.10 | 13-5.10 | 13-5.15 | 14-5.15 | 14-6.1 | 15-6.6 | 16-6.12 |
 |------|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -180,3 +180,17 @@ py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko 
 - `--locate` 打印 `VERMAGIC_OFFSET` / `VERMAGIC_FIELD`，没有 Python 的安装脚本可以用
   `dd conv=notrunc` 直接改串（字段有 NUL 填充，短串安全）。
 - `--selftest` 在内存里构造合成 ELF 并检查 14 项不变量，不需要内核。
+
+## 每个 KMI 一个二进制，加一张兜底表
+
+每个 KMI 只发布**一个** `droidspaces_core.ko`（模块 zip 按内核 release 选择），同一份源码树构建所有 KMI。代码要遍历的结构
+（`task_struct`、`signal_struct`、`pid`、`mm_struct` ……）在不同 KMI 间并不相同，所以 `ds_abi` 在加载期解析：
+
+- **优先 BTF。** `/sys/kernel/btf/vmlinux` 可读时，按名字从 BTF 读取偏移、大小与成员类型。布局与构建树不一致的内核也能处理，不需要重新构建。
+- **兜底表。** BTF 缺失或不可读时，`src/abi/fallback.c` 为每个 KMI 保留一张表
+  （`ds_abi_fallback_6_1`、`_5_15`、`_5_10` ……），由已验证运行输出的 `ABI-OFFSET` 行经
+  `tools/make-fallback.py` 生成。表不完整的 KMI 直接**拒绝激活**，而不是猜一个偏移。
+- **每次加载一行摘要：**
+  `ABI ... btf=present|absent types=N match=N mismatch=N fallback=<kmi> missing=N`。
+  `mismatch=0` 是判定条件；`fallback` 是实际使用的表，`missing` 是从表里取了几个偏移。
+- **版本边界精确匹配**（`6.1` 不会匹配 `6.12`），新内核小版本会用自己的表，而不是邻居的表。
