@@ -544,10 +544,20 @@ jobs:
         run: |
           set -uo pipefail
           grep -aE 'RESULT|KPROBE|ABI-' qemu-cross-console.log | tr -d '\r' | head -60 || true
+          fail=0
           if ! grep -aq QEMU_SMOKE_DONE qemu-cross-console.log; then
             echo "::error::跨 KMI 启动没有走到 QEMU_SMOKE_DONE / the cross-KMI boot never finished"
-            exit 1
+            fail=1
           fi
+          # QEMU_SMOKE_DONE 只说明脚本跑完；核心模块必须真的加载成功。
+          # QEMU_SMOKE_DONE only means the script ran; the core modules must load.
+          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_pids droid_lkm_cpu; do
+            line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-cross-console.log | head -3 | tr -d '\r' \
+              | awk 'NR > 1 && /^RESULT/ { exit } { print }')
+            echo "$m: $(echo "$line" | head -1)"
+            echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
+          done
+          exit $fail
 
       - name: Upload console log
         if: always()

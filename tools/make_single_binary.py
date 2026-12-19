@@ -12,8 +12,11 @@ of canonical KMI a measurable question rather than a guess:
   - android14-6.1 reserves 56 bytes, which already cannot hold the 5.10
     string (57) with `modversions` in it, but can hold it without.
 
-Dropping `modversions` from the target is safe by construction: the same run
-removes __versions, so there are no CRCs left to check.
+The vermagic is written verbatim: the loader compares it byte for byte,
+including the `modversions` token when the target kernel was built with
+CONFIG_MODVERSIONS. Dropping __versions (--drop-modversions) removes the CRC
+table, not the token -- a module without __versions still has to carry the
+kernel's exact vermagic, otherwise it is rejected before any symbol check.
 
 Usage:
   make_single_binary.py --src-dir ko/android14-6.1 \\
@@ -44,10 +47,6 @@ def target_vermagic(args):
     return load(kos[0]).vermagic()
 
 
-def strip_modversions(vermagic):
-    return " ".join(tok for tok in vermagic.split() if tok != "modversions")
-
-
 def module_name(path):
     base = os.path.basename(path)[:-3]  # .ko
     for kmi in ("android14-6.1", "android13-5.15", "android12-5.10",
@@ -63,7 +62,7 @@ def main(argv):
     ap.add_argument("--vermagic", help="target vermagic string")
     ap.add_argument("--vermagic-from", help="take the target vermagic from any .ko here")
     ap.add_argument("--drop-modversions", action="store_true",
-                    help="remove the modversions token from the target string")
+                    help="drop the __versions section (the vermagic stays verbatim)")
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--dry-run", action="store_true", help="only report what would happen")
     a = ap.parse_args(argv)
@@ -75,8 +74,6 @@ def main(argv):
     except KoError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    if a.drop_modversions:
-        target = strip_modversions(target)
     print(f"target vermagic ({len(target)} bytes): {target}")
 
     kos = sorted(glob.glob(os.path.join(a.src_dir, "*.ko")))
