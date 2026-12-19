@@ -189,7 +189,7 @@ py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko 
 - **优先 BTF。** `/sys/kernel/btf/vmlinux` 可读时，按名字从 BTF 读取偏移、大小与成员类型。布局与构建树不一致的内核也能处理，不需要重新构建。
 - **兜底表。** BTF 缺失或不可读时，`src/abi/fallback.c` 为每个 KMI 保留一张表
   （`ds_abi_fallback_6_1`、`_5_15`、`_5_10` ……），由已验证运行输出的 `ABI-OFFSET` 行经
-  `tools/make-fallback.py` 生成。表不完整的 KMI 直接**拒绝激活**，而不是猜一个偏移。
+  `scripts/abi/make-fallback.py` 生成。表不完整的 KMI 直接**拒绝激活**，而不是猜一个偏移。
 - **每次加载一行摘要：**
   `ABI ... btf=present|absent types=N match=N mismatch=N fallback=<kmi> missing=N`。
   `mismatch=0` 是判定条件；`fallback` 是实际使用的表，`missing` 是从表里取了几个偏移。

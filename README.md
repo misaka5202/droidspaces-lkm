@@ -772,6 +772,40 @@ package can be checked against the build without reading git.
 Scripts take their own directory with `MODDIR=${0%/*}` rather than hardcoding
 `/data/adb/modules/<id>`, so the module survives being installed elsewhere.
 
+### 12.2 Source layout
+
+All kernel sources live under `src/`, one directory per subsystem; the
+Makefiles and `scripts/build_modules.sh` point at them directly:
+
+```
+src/
+├── abi/            ds_abi: BTF reader + the per-KMI fallback table
+├── hk/             hook engine: kprobe and inline backends
+├── cgrouplimits/   droid_lkm_cg: the pids + cpu + uart_guard components
+├── devtmpfs_lkm/   the devtmpfs shim
+├── devtmpfs/       its ported source
+├── net_ip6nat/     ip6table_nat
+├── netfilter/      shared netfilter helpers
+├── userns/         PID/IPC namespace ports
+├── compat/         version shims
+├── mali_nsfix/     Mali namespace fix
+├── health/         on-device checks
+├── kprobe_probe/   symbol-resolution probe module
+├── abi_probe/      ABI offset probe module
+└── gki-target.h    the target header
+```
+
+`droid_lkm_cg` is one module built from `src/cgrouplimits/` with
+`-DDROID_COMPONENT_BUILD`: every component (`pids`, `cpu`, `uart_guard`)
+exposes an init/exit pair that `cg_main.c` registers, and the
+`component_blacklist` parameter skips one at load time
+(`insmod droid_lkm_cg.ko component_blacklist=pids`). A component that fails
+to start is skipped; the module stays up while at least one succeeded.
+
+`ds_abi` (in `src/abi/`) resolves struct layouts from BTF at load time and
+falls back to the per-KMI table in `src/abi/fallback.c` - see
+[KMI coverage](docs/KMI-COVERAGE.md).
+
 ---
 
 ## 13. Sources and licensing

@@ -675,6 +675,32 @@ module/
 脚本用 `MODDIR=${0%/*}` 取自身目录，不硬编码 `/data/adb/modules/<id>`，
 所以装在别处也能正常工作。
 
+### 12.2 源码结构
+
+所有内核源码都在 `src/` 下，一个子系统一个目录；Makefile 与 `scripts/build_modules.sh` 直接指向它们：
+
+```
+src/
+├── abi/            ds_abi：BTF 解析 + 每 KMI 兜底表
+├── hk/             钩子引擎：kprobe 与 inline 两条路由
+├── cgrouplimits/   droid_lkm_cg：pids + cpu + uart_guard 三个组件
+├── devtmpfs_lkm/   devtmpfs 垫片
+├── devtmpfs/       它的移植源码
+├── net_ip6nat/     ip6table_nat
+├── netfilter/      共用的 netfilter 辅助
+├── userns/         PID/IPC 命名空间移植
+├── compat/         版本兼容层
+├── mali_nsfix/     Mali 命名空间修复
+├── health/         设备端自检
+├── kprobe_probe/   符号解析探针模块
+├── abi_probe/      ABI 偏移探针模块
+└── gki-target.h    目标头文件
+```
+
+`droid_lkm_cg` 由 `src/cgrouplimits/` 以 `-DDROID_COMPONENT_BUILD` 构建成一个模块：每个组件（`pids`、`cpu`、`uart_guard`）都提供 init/exit 对，由 `cg_main.c` 统一注册；`component_blacklist` 参数可在加载时跳过某个组件（`insmod droid_lkm_cg.ko component_blacklist=pids`）。组件启动失败会被跳过，只要还有一个成功，模块就保持可用。
+
+`ds_abi`（在 `src/abi/`）加载期从 BTF 解析结构布局，不可用时退回 `src/abi/fallback.c` 的每 KMI 兜底表——详见 [KMI 覆盖](docs/KMI-COVERAGE.zh-CN.md)。
+
 ---
 
 ## 13. 源码与许可证

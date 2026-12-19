@@ -218,7 +218,7 @@ KMIs, so `ds_abi` resolves them at load time:
 - **Fallback table.** When BTF is missing or unreadable, `src/abi/fallback.c`
   holds one table per KMI (`ds_abi_fallback_6_1`, `_5_15`, `_5_10`, ...),
   generated from a verified run's `ABI-OFFSET` lines with
-  `tools/make-fallback.py`. A KMI whose table is incomplete is **refused**
+  `scripts/abi/make-fallback.py`. A KMI whose table is incomplete is **refused**
   instead of guessing an offset.
 - **One summary line per load:**
   `ABI ... btf=present|absent types=N match=N mismatch=N fallback=<kmi> missing=N`.
