@@ -711,8 +711,9 @@ static int droid_lkm_devtmpfs_resolve(void)
 	/* devices_kset is a pointer, the lookup returns its address, no kset means no walk */
 	devices_kset = droid_lkm_misc_sym("devices_kset");
 	if (!devices_kset ||
-	    safe_read(&droid_lkm_devtmpfs_ks.devices_kset, (void *)devices_kset,
-		      sizeof(droid_lkm_devtmpfs_ks.devices_kset)) ||
+	    droid_lkm_misc_read(&droid_lkm_devtmpfs_ks.devices_kset,
+				(void *)devices_kset,
+				sizeof(droid_lkm_devtmpfs_ks.devices_kset)) ||
 	    !droid_lkm_devtmpfs_ks.devices_kset) {
 		droid_lkm_misc_warn("devtmpfs: devices_kset unusable\n");
 		droid_lkm_misc_report("devtmpfs", "unsupported", "devices_kset");

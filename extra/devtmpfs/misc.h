@@ -12,11 +12,9 @@
 #include <linux/types.h>
 #include <linux/kernel.h>
 #include <linux/printk.h>
+#include <linux/uaccess.h>
 
 #include "hk.h"
-/* core.h keeps the vendor declarations this file relies on (e.g. safe_read);
- * the lookup itself no longer goes through it. */
-#include "kallrecon/core.h"
 
 #define DROID_LKM_MISC_TAG "devtmpfs_lkm"
 
@@ -49,6 +47,18 @@ extern bool droid_lkm_misc_verbose;
 static inline unsigned long __nocfi droid_lkm_misc_sym(const char *name)
 {
 	return hk_resolve(name);
+}
+
+/*
+ * 读取内核地址: 原项目用 KallRecon 的 safe_read, 它本身只是一层
+ * copy_from_kernel_nofault, 这里直接调用, devtmpfs 不再依赖 KallRecon。
+ *
+ * Fault-tolerant kernel read: KallRecon's safe_read was only a wrapper around
+ * copy_from_kernel_nofault, so devtmpfs no longer needs KallRecon at all.
+ */
+static inline int droid_lkm_misc_read(void *dst, const void *src, size_t sz)
+{
+	return copy_from_kernel_nofault(dst, src, sz);
 }
 
 /*

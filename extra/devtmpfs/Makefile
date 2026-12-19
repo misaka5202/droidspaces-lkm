@@ -20,14 +20,13 @@ HFILES := hk/hk.o hk/hk_ptr.o hk/hk_patch.o hk/hk_inline.o \
 	  hk/hk_kprobe.o hk/hk_kretprobe.o hk/hk_ksym.o hk/hk_cfi.o \
 	  hk/hk_redir.o hk/hk_sighook.o hk/hk_flush.o
 
-devtmpfs_lkm-y := main.o devtmpfs.o $(HFILES) \
-	kallrecon/core.o kallrecon/access.o kallrecon/discover.o kallrecon/symbol.o kallrecon/slide.o \
-	kallrecon/fastboot.o kallrecon/hint.o kallrecon/variant.o kallrecon/anchor.o
+# No KallRecon objects: devtmpfs resolves everything through hk.
+devtmpfs_lkm-y := main.o devtmpfs.o $(HFILES)
 
 # -include compat_61.h: 插在 devtmpfs.c 所有 include 之前
 CFLAGS_devtmpfs.o := -include $(src)/compat_61.h
 
-ccflags-y += -I$(src) -I$(src)/hk -I$(src)/kallrecon
+ccflags-y += -I$(src) -I$(src)/hk
 ccflags-y += -Wno-declaration-after-statement -Wno-unused-variable \
 	-Wno-unused-function -Wno-strict-prototypes -Wno-missing-prototypes \
 	-Wno-incompatible-function-pointer-types -Wno-gcc-compat
