@@ -9,6 +9,7 @@
  */
 #include <linux/errno.h>
 #include <linux/kernel.h>
+#include <linux/mm.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/types.h>
@@ -170,11 +171,14 @@ int ds_abi_btf_load(const void *blob, size_t size)
 	err = btf_scan(b, size, start, end, &count);
 	if (err)
 		goto out;
-	ds_abi_types = kvcalloc(count + 1, sizeof(*ds_abi_types), GFP_KERNEL);
+	/* kvcalloc is newer than the oldest DDK; kvmalloc_array is not. */
+	ds_abi_types = kvmalloc_array(count + 1, sizeof(*ds_abi_types),
+				      GFP_KERNEL);
 	if (!ds_abi_types) {
 		err = -ENOMEM;
 		goto out;
 	}
+	memset(ds_abi_types, 0, (count + 1) * sizeof(*ds_abi_types));
 	ds_abi_count = 1;
 	while (start < end) {
 		const u8 *p = b + start;

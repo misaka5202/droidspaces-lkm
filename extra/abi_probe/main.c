@@ -15,6 +15,7 @@
 #include <linux/sched.h>
 #include <linux/sched/signal.h>
 #include <linux/slab.h>
+#include <linux/version.h>
 #include <linux/vmalloc.h>
 
 #include "btf.h"
@@ -115,7 +116,15 @@ static int abi_read_btf(void **bufp, size_t *sizep)
 			buf = grown;
 			cap *= 2;
 		}
+		/*
+		 * kernel_read switched from (file, offset, addr, count) to
+		 * (file, buf, count, pos) in 5.11.
+		 */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
+		n = kernel_read(f, pos, (char *)buf + used, cap - used);
+#else
 		n = kernel_read(f, buf + used, cap - used, &pos);
+#endif
 		if (n < 0) {
 			err = n;
 			break;
@@ -123,6 +132,9 @@ static int abi_read_btf(void **bufp, size_t *sizep)
 		if (!n)
 			break;
 		used += n;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)
+		pos += n;
+#endif
 	}
 	filp_close(f, NULL);
 	if (err) {
