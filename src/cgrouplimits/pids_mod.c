@@ -1126,9 +1126,9 @@ void ctl_hk_exit(void)
 }
 
 #ifdef DROID_COMPONENT_BUILD
-int droid_pids_component_init(void)
+int __nocfi droid_pids_component_init(void)
 #else
-static int __init droid_lkm_pids_init(void)
+static int __init __nocfi droid_lkm_pids_init(void)
 #endif
 {
 	unsigned long mem_ss_addr;
@@ -1227,9 +1227,9 @@ static int __init droid_lkm_pids_init(void)
 }
 
 #ifdef DROID_COMPONENT_BUILD
-void droid_pids_component_exit(void)
+void __nocfi droid_pids_component_exit(void)
 #else
-static void __exit droid_lkm_pids_exit(void)
+static void __exit __nocfi droid_lkm_pids_exit(void)
 #endif
 {
 	struct pids_priv *p;

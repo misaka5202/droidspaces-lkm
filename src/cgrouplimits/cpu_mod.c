@@ -894,9 +894,9 @@ static void __nocfi cpu_sysctl_register(void)
 }
 
 #ifdef DROID_COMPONENT_BUILD
-int droid_cpu_component_init(void)
+int __nocfi droid_cpu_component_init(void)
 #else
-static int __init droid_lkm_cpu_init(void)
+static int __init __nocfi droid_lkm_cpu_init(void)
 #endif
 {
 	unsigned long mem_ss_addr;
