@@ -190,6 +190,12 @@ jobs:
       - name: Compile modules
         env:
           KMI: ${{ matrix.kmi }}
+          # 保留未 strip 的 .ko.debug 供事后分析；它们落在 out/dbg/，
+          # 不会被打包（打包只认 *.ko）。
+          #
+          # Keep the unstripped .ko.debug for later analysis; they land in
+          # out/dbg/ and never enter a package (packaging only matches *.ko).
+          LKM_KEEP_DBG: "1"
         run: |
           set -uo pipefail
           KDIR="/opt/ddk/kdir/$KMI"
