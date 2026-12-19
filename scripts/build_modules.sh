@@ -275,7 +275,7 @@ fi
 # ---------------------------------------------------------------------------
 for m in devtmpfs net_ip6nat; do
     case "$m" in
-        devtmpfs)   SRC="$WS/src/devtmpfs" ;;
+        devtmpfs)   SRC="$WS/src/devtmpfs_lkm" ;;
         net_ip6nat) SRC="$WS/src/net_ip6nat" ;;
     esac
     [ -f "$SRC/Makefile" ] || continue
