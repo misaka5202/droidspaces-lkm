@@ -367,6 +367,7 @@ nr_cpu_ids
 ns_capable
 of_css
 param_ops_bool
+param_ops_charp
 param_ops_int
 param_ops_string
 param_ops_uint
