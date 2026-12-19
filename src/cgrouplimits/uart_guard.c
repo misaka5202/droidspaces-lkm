@@ -42,6 +42,13 @@
  *
  * 注意：这是**兜底**，不是修复根因。根因在串口驱动与蓝牙驱动的 tty_port
  * 生命周期上；本模块只保证"读到它不会把整机打挂"。
+ *
+ * 可用性
+ * ------
+ * uart_get_info() 是 static 函数，个别内核（5.15 实测）里被内联掉、符号
+ * 不存在，register_kprobe 返回 -ENOENT。此时不再整体放弃，而是继续挂
+ * console_show()：至少把 console 属性那条同样的崩溃路径守住，两个都挂不上
+ * 才让整个组件失败。
  */
 
 #include <linux/kernel.h>
@@ -140,6 +147,9 @@ static struct kprobe uart_guard_console_kp = {
 	.pre_handler	= uart_guard_console_pre,
 };
 
+static bool uart_guard_port_hooked;
+static bool uart_guard_console_hooked;
+
 #ifdef DROID_COMPONENT_BUILD
 int droid_uart_guard_component_init(void)
 #else
@@ -149,26 +159,29 @@ static int __init uart_guard_init(void)
 	int ret;
 
 	ret = register_kprobe(&uart_guard_kp);
-	if (ret) {
+	if (ret)
 		pr_err("[uart_guard] register_kprobe(uart_get_info) failed: %d\n", ret);
-		return ret;
+	else {
+		uart_guard_port_hooked = true;
+		pr_info("[uart_guard] guarding uart_get_info at %px\n",
+			uart_guard_kp.addr);
 	}
 
-	pr_info("[uart_guard] guarding uart_get_info at %px\n",
-		uart_guard_kp.addr);
-
 	/*
-	 * console_show 钩不上不是致命错误：其余 13 个属性仍被保护，
-	 * 只漏掉 console 这一个，记一条警告即可。
+	 * console_show 单独处理：uart_get_info 挂不上时它是唯一的保护。
 	 */
 	ret = register_kprobe(&uart_guard_console_kp);
 	if (ret)
 		pr_warn("[uart_guard] register_kprobe(console_show) failed: %d "
 			"(console attribute stays unguarded)\n", ret);
-	else
+	else {
+		uart_guard_console_hooked = true;
 		pr_info("[uart_guard] guarding console_show at %px\n",
 			uart_guard_console_kp.addr);
+	}
 
+	if (!uart_guard_port_hooked && !uart_guard_console_hooked)
+		return -ENODEV;
 	return 0;
 }
 
@@ -178,8 +191,14 @@ void droid_uart_guard_component_exit(void)
 static void __exit uart_guard_exit(void)
 #endif
 {
-	unregister_kprobe(&uart_guard_console_kp);
-	unregister_kprobe(&uart_guard_kp);
+	if (uart_guard_console_hooked) {
+		unregister_kprobe(&uart_guard_console_kp);
+		uart_guard_console_hooked = false;
+	}
+	if (uart_guard_port_hooked) {
+		unregister_kprobe(&uart_guard_kp);
+		uart_guard_port_hooked = false;
+	}
 }
 
 #ifndef DROID_COMPONENT_BUILD
