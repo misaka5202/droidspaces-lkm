@@ -51,6 +51,7 @@
 #include <linux/vmalloc.h>
 
 #include "common.h"
+#include "hk.h"
 
 #define TAG "droid_lkm_cpu"
 #define cpu_info(fmt, ...)  pr_info("[" TAG "] " fmt, ##__VA_ARGS__)
