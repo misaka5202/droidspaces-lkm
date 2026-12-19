@@ -132,7 +132,6 @@ jobs:
           KDIR="/opt/ddk/kdir/$KMI"
           rm -rf /tmp/probe && mkdir -p /tmp/probe
           cp -r "$GITHUB_WORKSPACE/extra/hk" /tmp/probe/hk
-          cp -r "$GITHUB_WORKSPACE/extra/devtmpfs/kallrecon" /tmp/probe/kallrecon
           cp "$GITHUB_WORKSPACE"/extra/kprobe_probe/* /tmp/probe/
           # 目标列表在编译期写进模块：文件名和模块参数都有长度上限，
           # 这条列表远长于两者。
@@ -162,7 +161,6 @@ jobs:
               f && /^[0-9a-f]+ </ && $0 !~ s { exit }
               f { print }' || true
           }
-          dump_fn /tmp/probe/kprobe_probe.ko kallrecon_klp_call
           for _f in "$GITHUB_WORKSPACE"/out/devtmpfs_lkm-*.ko; do
             [ -f "$_f" ] || continue
             dump_fn "$_f" droid_lkm_devtmpfs_register
@@ -263,7 +261,11 @@ jobs:
             # 而不是要求 rc=0 ok 与 RESULT 在同一行。
             # Kernel log output interleaves with the init's multi-part line,
             # so look at the RESULT line plus the next two.
-            line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-console.log | head -3 | tr -d '\r')
+            # 窗口到下一个 RESULT 行为止：后一个模块的 rc=0 ok 不能替这一个作证。
+            # The window stops at the next RESULT line: the following module's
+            # "rc=0 ok" must not vouch for this one.
+            line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-console.log | head -3 | tr -d '\r' \
+              | awk 'NR > 1 && /^RESULT/ { exit } { print }')
             echo "$m: $(echo "$line" | head -1)"
             echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
           done
