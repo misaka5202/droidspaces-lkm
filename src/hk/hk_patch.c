@@ -836,6 +836,12 @@ static int hk_poke_run(struct hk_patch_job *job, const struct hk_write *w)
 	int ret = 0;
 
 	lockdep_assert_held(&g_patch_lock);
+	/*
+	 * text_mutex is deliberately not taken: the kernel does not export it
+	 * to modules. g_patch_lock serializes our own writers and
+	 * cpus_read_lock keeps the fixmap slot private, but a concurrent
+	 * in-kernel patch of the same range would still race.
+	 */
 	cpus_read_lock();
 	while (left) {
 		unsigned long phys = hk_write_to_pa(w)(addr);
