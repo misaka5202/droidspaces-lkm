@@ -278,7 +278,7 @@ int hk_redir_install(struct hk_redir *r, const char *sym, const char *repl_sym,
 	if (ret)
 		return ret;
 	r->name = sym;
-	pr_info("[lkmhook] %s via kprobe%s\n", sym, pin ? " (pinned)" : "");
+	pr_info("[lkmhook] %s via kprobe%s\n", sym, r->pin ? " (pinned)" : "");
 	return 0;
 }
 
