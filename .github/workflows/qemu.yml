@@ -139,7 +139,11 @@ jobs:
           # kernel parameter buffer are far shorter than this list.
           {
             printf '#define KPROBE_TARGETS "'
-            grep -rhoE 'hk_(inline|kprobe|kretprobe|patch|redir|sighook)_install\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
+            # 覆盖三种安装入口：hk 的 *_install / *_hook，以及 cgrouplimits
+            # 自己的 ctl_probe_one 包装（它不经过 hk_*_install）。
+            # Three install entry points: hk's *_install / *_hook and
+            # cgrouplimits' own ctl_probe_one wrapper.
+            grep -rhoE '(hk_(inline|kprobe|kretprobe|patch|redir|sighook)_(install|hook)|ctl_probe_one)\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
               "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
               | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, - | tr -d '\n'
             printf '"\n'
