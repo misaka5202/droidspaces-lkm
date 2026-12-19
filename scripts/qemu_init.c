@@ -240,7 +240,13 @@ void _start(void)
 		for (i = 0; i < count; i++) {
 			long rc = load_one(names[i]);
 
-			puts_("RESULT ");
+			/*
+			 * 以换行开头：模块 init 的内核日志可能正好落在上一行末尾，
+			 * 否则 RESULT 行会被它整段插进来。
+			 * Start on a fresh line: a module's kernel log can land at the
+			 * end of the previous line and split the RESULT line otherwise.
+			 */
+			puts_("\nRESULT ");
 			puts_(names[i]);
 			puts_(" rc=");
 			putn(rc);

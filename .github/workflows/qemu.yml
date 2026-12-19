@@ -331,7 +331,7 @@ jobs:
             # 窗口到下一个 RESULT 行为止：后一个模块的 rc=0 ok 不能替这一个作证。
             # The window stops at the next RESULT line: the following module's
             # "rc=0 ok" must not vouch for this one.
-            line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-console.log | head -3 | tr -d '\r' \
+            line=$(grep -aA3 -E "RESULT [0-9]+-${m}-" qemu-console.log | head -4 | tr -d '\r' \
               | awk 'NR > 1 && /^RESULT/ { exit } { print }')
             echo "$m: $(echo "$line" | head -1)"
             echo "$line" | grep -q "rc=0 ok" || { echo "::error::$m 没有加载 / did not load"; fail=1; }
