@@ -19,7 +19,7 @@
 | [KMI 覆盖矩阵](docs/KMI-COVERAGE.zh-CN.md) | 每个 KMI 的构建矩阵与构建陷阱 |
 | [桌面与 Anland 部署指南](docs/ANLAND-DEPLOY.zh-CN.md) | Wayland 桌面部署、失败对照表、容器 tmpfs 限制 |
 | [Mali 命名空间修复](extra/mali_nsfix/README.zh-CN.md) | 机制、实测数据、干跑诊断 |
-| [cgroup 限制](extra/cgrouplimits/README.md) | pids/cpu 仿真的保证与限制 |
+| [cgroup 限制](src/cgrouplimits/README.md) | pids/cpu 仿真的保证与限制 |
 | [Changelog](docs/CHANGELOG.md) | 每个版本修了什么（中文维护，每条开头一行摘要） |
 | [新建 issue](https://github.com/misaka5202/droidspaces-lkm/issues/new/choose) | 表单会直接要够区分"构建问题"和"环境不匹配"的数据 |
 | [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) | 本模块服务的容器应用 |
@@ -379,7 +379,7 @@ cat $CG/cpu.max           # 50000
 cat $CG/pids.stats        # refused=N, layout=1
 ```
 
-实现细节、保证与限制：[extra/cgrouplimits/README.md](extra/cgrouplimits/README.md)。
+实现细节、保证与限制：[src/cgrouplimits/README.md](src/cgrouplimits/README.md)。
 
 **请手动加载。** 它们 hook `cgroup_can_fork` / `cgroup_post_fork` /
 `cgroup_exit` 时优先走 inline，装不上就退回 kprobe（`route=0`，默认）。

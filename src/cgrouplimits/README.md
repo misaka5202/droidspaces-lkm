@@ -184,7 +184,7 @@ from `net_ip6nat/kr/` copied into this directory.
 ## Files
 
 ```
-extra/cgrouplimits/
+src/cgrouplimits/
 ├── Makefile
 ├── pids_mod.c          pids emulation (6.12 Plan B port, plus "cpu" in visibility layer)
 ├── cpu_mod.c           cpu.max time-slice throttling

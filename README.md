@@ -21,7 +21,7 @@
 | [KMI coverage](docs/KMI-COVERAGE.md) | the exact per-KMI build matrix and the per-KMI build traps |
 | [Desktop & Anland guide](docs/ANLAND-DEPLOY.md) | Wayland desktop deployment, failure table, container tmpfs limits |
 | [Mali namespace fix](extra/mali_nsfix/README.md) | mechanism, measurements, dry-run diagnostics |
-| [cgroup limits](extra/cgrouplimits/README.md) | pids/cpu emulation: guarantees and limitations |
+| [cgroup limits](src/cgrouplimits/README.md) | pids/cpu emulation: guarantees and limitations |
 | [Changelog](docs/CHANGELOG.md) | what each release fixed (Chinese-first; every entry opens with a one-line summary) |
 | [Report an issue](https://github.com/misaka5202/droidspaces-lkm/issues/new/choose) | the form asks for exactly the data needed to tell a build problem from an environment mismatch |
 | [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) | the container app these modules serve |
@@ -431,7 +431,7 @@ cat $CG/cpu.max           # 50000
 cat $CG/pids.stats        # refused=N, layout=1
 ```
 
-Details, guarantees and limitations: [extra/cgrouplimits/README.md](extra/cgrouplimits/README.md).
+Details, guarantees and limitations: [src/cgrouplimits/README.md](src/cgrouplimits/README.md).
 
 **Load them manually.** They hook `cgroup_can_fork` / `cgroup_post_fork` /
 `cgroup_exit` on the inline route first and fall back to kprobe when inline

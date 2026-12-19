@@ -301,7 +301,7 @@ done
 # 控制器数量不同，所以每个 KMI 都要单独编、单独验。
 # ---------------------------------------------------------------------------
 for m in pids cpu; do
-    SRC="$WS/extra/cgrouplimits"
+    SRC="$WS/src/cgrouplimits"
     [ -f "$SRC/Makefile" ] || continue
     log "=== droid_lkm_$m @ $KMI ==="
     find "$SRC" -name '*.o' -delete 2>/dev/null || true

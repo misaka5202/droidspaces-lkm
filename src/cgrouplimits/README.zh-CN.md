@@ -155,7 +155,7 @@ bash /mnt/c/nomount/wsl/build_cpu.sh
 ## 文件
 
 ```
-extra/cgrouplimits/
+src/cgrouplimits/
 ├── Makefile
 ├── pids_mod.c          pids 仿真（6.12 Plan B 移植，显示层附加 "cpu"）
 ├── cpu_mod.c           cpu.max 时间片限流

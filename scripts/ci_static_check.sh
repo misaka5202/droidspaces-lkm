@@ -63,12 +63,12 @@ grep -q 'load_mod_retry' module/service.sh || die "service.sh 缺少有界重试
 #    2026-11-18 的 panic（BUG: scheduling while atomic）就是 kernfs_find_and_get
 #    在原子上下文 down_read 造成的，这条静态检查防止回归。
 #    只匹配代码行：注释里提到这个名字是允许的（解释为什么不能用）。
-_bad_kernfs=$(grep -n 'kernfs_find_and_get' extra/cgrouplimits/pids_mod.c 2>/dev/null |
+_bad_kernfs=$(grep -n 'kernfs_find_and_get' src/cgrouplimits/pids_mod.c 2>/dev/null |
               grep -vE '^[0-9]+:[[:space:]]*(\*|/\*|//)')
 [ -z "$_bad_kernfs" ] || die "pids_mod.c 又出现了 kernfs_find_and_get() 调用（kprobe 原子上下文禁止睡眠）"
-grep -q 'ctl_memory_seen' extra/cgrouplimits/pids_mod.c \
+grep -q 'ctl_memory_seen' src/cgrouplimits/pids_mod.c \
     || die "pids_mod.c 缺少观测表判定 ctl_memory_seen"
-grep -q 'ctl_obs_lock' extra/cgrouplimits/pids_mod.c \
+grep -q 'ctl_obs_lock' src/cgrouplimits/pids_mod.c \
     || die "pids_mod.c 缺少观测表锁 ctl_obs_lock"
 
 # 7) 显示路线（route）链路完整：安装器、加载器、操作页、WebUI、README
