@@ -45,14 +45,14 @@
 | `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` | ✅ |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） | ⭕ |
 | `droid_lkm_cg.ko` | 仿真 pids 控制器 + 时间片 CPU 配额 | `CGROUP_PIDS` / `CFS_BANDWIDTH` | ✅ |
-| `uart_guard.ko` | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） | ✅ |
+| `uart_guard`（`droid_lkm_cg` 组件） | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） | ✅ |
 | `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](src/mali_nsfix/README.zh-CN.md)） | 🔵 |
 
 自动加载标记：✅ 开机加载 · 🔵 仅 Mali 平台开机加载 · ⭕ 默认不加载，
 需在模块目录创建 `enable_vkms` 才装。
 
 **八个里有七个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
-两个补充模块（`droid_lkm_cg` / `uart_guard`）排在最后，
+补充模块（`droid_lkm_cg`，内含 `uart_guard` 组件）排在最后，
 不会挡住前面五个：它们失败时设备照常开机、照常跑容器，只是少了对应的限额或
 tty 保护。想少加载几个模块，用 WebUI 的**模块**页逐模块开关（写入 `ko_switch`，见
 1.2 节）；或在模块目录放 `disable_pids` / `disable_cpu` /

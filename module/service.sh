@@ -148,7 +148,7 @@ dlog "route:   $ROUTE"
 #
 # 优先级（从高到低）：
 #   1. ko_switch 里的显式值（1=加载 / 0=不加载）
-#   2. 旧的单文件开关（disable_pids / disable_cpu / disable_uart_guard /
+#   2. 旧的单文件开关（disable_pids / disable_cpu /
 #      disable_mali / enable_vkms / mali_nsfix_dryrun）—— 向后兼容，仅在
 #      ko_switch 没有该键时生效
 #   3. route 逻辑与各模块默认（默认都加载）
@@ -158,7 +158,7 @@ dlog "route:   $ROUTE"
 # ---------------------------------------------------------------------------
 # BEGIN_KO_SWITCH_HELPERS  （scripts/ci_static_check.sh 会抽这一段单独跑真值测试，
 #                           改动下面的函数时不要动这一对标记）
-DSL_KO_NAMES="lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_cg uart_guard mali_nsfix vkms"
+DSL_KO_NAMES="lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_cg mali_nsfix vkms"
 DSL_KO_SWITCH=${DSL_KO_SWITCH:-/data/adb/modules/droidspaces_lkm/ko_switch}
 _ko_warned=0
 
@@ -633,14 +633,15 @@ _legacy_cg=""
 _cg_bl=""
 if [ -r "$MODDIR/component_blacklist" ]; then
     _cg_bl=$(tr -d ' \t\r\n' < "$MODDIR/component_blacklist")
-    [ -n "$_cg_bl" ] && dlog "[INFO] droid_lkm_cg component_blacklist=$_cg_bl"
 fi
+# 旧开关 disable_uart_guard 仍然有效：uart_guard 现在是 droid_lkm_cg 的组件。
+[ -e "$MODDIR/disable_uart_guard" ] && _cg_bl="${_cg_bl:+$_cg_bl,}uart_guard"
+[ -n "$_cg_bl" ] && dlog "[INFO] droid_lkm_cg component_blacklist=$_cg_bl"
 ko_gate droid_lkm_cg "$_legacy_cg" && load_mod droid_lkm_cg "${_cg_bl:+component_blacklist=$_cg_bl}"
 
 # uart_guard：串口 sysfs 属性会去锁一个可能已损坏的 tty_port mutex，
-# 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。
-# 放最后，钩不上也不影响容器本身；想排查时看 dmesg 里的 uart_guard 行。
-ko_gate uart_guard "$MODDIR/disable_uart_guard" && load_mod uart_guard ""
+# 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。已并入
+# droid_lkm_cg 的组件表，dmesg 里仍打印 [uart_guard] 行。
 
 # mali_nsfix：把 mali_kbase 的 find_get_pid 重定向到 group leader。
 # 只在 Mali 平台上加载 —— 它在 find_get_pid 这个热点函数上挂 kprobe，
@@ -701,7 +702,7 @@ fi
 # 完成的信号。
 
 dlog "--- lsmod ---"
-lsmod 2>/dev/null | grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|uart_guard|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
+lsmod 2>/dev/null | grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
 
 dlog "${M_LOG_CAPS}"
 unshare -pf true 2>/dev/null \
@@ -751,7 +752,7 @@ snapshot_once() {
         printf -- '-- uptime: %s\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
         printf -- '-- load  : %s\n' "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
         printf -- '%s\n' "$M_DOC_MOD"
-        grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|uart_guard|mali_nsfix) ' \
+        grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|mali_nsfix) ' \
             /proc/modules 2>/dev/null \
             | awk '{printf "   %-14s ref=%-4s size=%s\n", $1, $3, $2}'
         printf -- '%s\n' "$(msg "$M_DOC_R128" "$([ -e /dev/dri/renderD128 ] && msg "$M_DOC_YES" || msg "$M_DOC_NO")")"

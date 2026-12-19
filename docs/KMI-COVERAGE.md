@@ -12,7 +12,7 @@
 | `ip6table_nat` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `vkms` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `droid_lkm_cg` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `uart_guard` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `uart_guard` (in `droid_lkm_cg`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `mali_nsfix` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 Download the combined `droidspaces-lkm-arm64-<version>.zip` (picks the right build at boot
@@ -36,7 +36,7 @@ Every KMI is compiled against **its own kernel tree** (the DDK image's
 | `devtmpfs_lkm` | implemented here |
 | `ip6table_nat` | implemented here (three signature branches: 5.10 / 5.15 / 6.1+) |
 | `droid_lkm_pids` / `droid_lkm_cpu` | `src/cgrouplimits/` (shares the layout probe in `common.c`) |
-| `uart_guard` | `src/uart_guard/` (kprobes, no version-dependent code) |
+| `uart_guard` | `src/cgrouplimits/uart_guard.c` (kprobes, no version-dependent code) |
 | `mali_nsfix` | `src/mali_nsfix/` (kprobe, no version-dependent code; auto-loads on Mali only; self-checks the `struct module` layout before arming) |
 | `vkms` | kernel-tree source + patch; **not loaded by default**, needs `enable_vkms` |
 

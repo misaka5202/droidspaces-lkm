@@ -18,7 +18,7 @@ HFILES := hk/hk.o hk/hk_ptr.o hk/hk_patch.o hk/hk_inline.o \
 	  hk/hk_redir.o hk/hk_sighook.o hk/hk_flush.o
 
 obj-m := droid_lkm_cg.o
-droid_lkm_cg-y := cg_main.o pids_mod.o cpu_mod.o common.o component.o $(HFILES)
+droid_lkm_cg-y := cg_main.o pids_mod.o cpu_mod.o uart_guard.o common.o component.o $(HFILES)
 ccflags-y += -DDROID_COMPONENT_BUILD
 
 ccflags-y += -I$(src) -I$(src)/hk

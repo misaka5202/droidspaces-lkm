@@ -140,7 +140,11 @@ static struct kprobe uart_guard_console_kp = {
 	.pre_handler	= uart_guard_console_pre,
 };
 
+#ifdef DROID_COMPONENT_BUILD
+int droid_uart_guard_component_init(void)
+#else
 static int __init uart_guard_init(void)
+#endif
 {
 	int ret;
 
@@ -168,15 +172,21 @@ static int __init uart_guard_init(void)
 	return 0;
 }
 
+#ifdef DROID_COMPONENT_BUILD
+void droid_uart_guard_component_exit(void)
+#else
 static void __exit uart_guard_exit(void)
+#endif
 {
 	unregister_kprobe(&uart_guard_console_kp);
 	unregister_kprobe(&uart_guard_kp);
 }
 
+#ifndef DROID_COMPONENT_BUILD
 module_init(uart_guard_init);
 module_exit(uart_guard_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Refuse uart_get_info() on tty_ports whose mutex state is corrupt (prevents sysfs-read panic)");
 MODULE_AUTHOR("misaka5202");
+#endif

@@ -218,7 +218,6 @@ jobs:
               macvlan-*)           p=03 ;;
               ip6table_nat-*)      p=04 ;;
               droid_lkm_cg-*)    p=05 ;;
-              uart_guard-*)        p=07 ;;
               vkms-*)              p=08 ;;
               mali_nsfix-*)        p=09 ;;
               *)                   i=$((i + 1)); p="9$i" ;;
@@ -341,7 +340,7 @@ jobs:
           # symbols (uart_get_info exists only on vendor kernels,
           # ip6table_nat needs a specific netfilter config), so a miss in QEMU
           # is not a regression.
-          for m in ip6table_nat uart_guard vkms mali_nsfix; do
+          for m in ip6table_nat vkms mali_nsfix; do
             grep -aE "RESULT [0-9]+-${m}-" qemu-console.log | head -1 | tr -d '\r' || true
           done
           exit $fail
@@ -489,7 +488,6 @@ jobs:
               macvlan-*)        p=03 ;;
               ip6table_nat-*)   p=04 ;;
               droid_lkm_cg-*) p=05 ;;
-              uart_guard-*)     p=07 ;;
               vkms-*)           p=08 ;;
               mali_nsfix-*)     p=09 ;;
               *)                i=$((i + 1)); p="9$i" ;;

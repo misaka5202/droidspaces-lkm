@@ -23,10 +23,13 @@ int droid_pids_component_init(void);
 void droid_pids_component_exit(void);
 int droid_cpu_component_init(void);
 void droid_cpu_component_exit(void);
+int droid_uart_guard_component_init(void);
+void droid_uart_guard_component_exit(void);
 
 static const struct droid_component droid_cg_components[] = {
-	{ "pids", droid_pids_component_init, droid_pids_component_exit },
-	{ "cpu",  droid_cpu_component_init,  droid_cpu_component_exit  },
+	{ "pids",       droid_pids_component_init,       droid_pids_component_exit       },
+	{ "cpu",        droid_cpu_component_init,        droid_cpu_component_exit        },
+	{ "uart_guard", droid_uart_guard_component_init, droid_uart_guard_component_exit },
 };
 
 static int __init droid_cg_init(void)

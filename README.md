@@ -49,7 +49,7 @@
 | `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` | ✅ |
 | `vkms.ko` | Virtual DRM device, provides a render node | `DRM_VKMS` (with `DRIVER_RENDER` patch) | ⭕ |
 | `droid_lkm_cg.ko` | Emulated pids controller + time-slice CPU quota | `CGROUP_PIDS` / `CFS_BANDWIDTH` | ✅ |
-| `uart_guard.ko` | tty attribute read protection (kprobe) | none (guards a vendor `uart_get_info` lock bug) | ✅ |
+| `uart_guard` (component of `droid_lkm_cg`) | tty attribute read protection (kprobe) | none (guards a vendor `uart_get_info` lock bug) | ✅ |
 | `mali_nsfix.ko` | Redirects `mali_kbase`'s pid lookup so GPU contexts can be created in a PID namespace | none (fixes a driver assumption; see [its README](src/mali_nsfix/README.md)) | 🔵 |
 
 Autoload marks: ✅ loads at boot · 🔵 loads at boot on Mali platforms only ·
@@ -57,8 +57,8 @@ Autoload marks: ✅ loads at boot · 🔵 loads at boot on Mali platforms only �
 it.
 
 **Seven of the eight load at boot,** subject to the platform conditions below;
-`vkms` is the exception and needs an explicit opt-in. The two supplementary
-modules (`droid_lkm_cg`, `uart_guard`) go last and cannot
+`vkms` is the exception and needs an explicit opt-in. The supplementary
+module (`droid_lkm_cg`, which carries the `uart_guard` component) goes last and cannot
 block the five above them: a failure there leaves a device that still boots and
 runs containers, just without the corresponding limit or tty guard. To load fewer
 than the defaults, use the **Modules tab in the WebUI** (writes `ko_switch`, see
