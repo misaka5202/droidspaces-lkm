@@ -149,11 +149,11 @@ gen_makefile() {
 }
 
 # ---------------------------------------------------------------------------
-# 1) lkm4ctr —— 上游已做跨版本适配, 直接用
+# 1) lkm4ctr —— 源码已移植进本仓库 src/lkm4ctr (上游 + 本地补丁), 直接构建
 # ---------------------------------------------------------------------------
 log "=== lkm4ctr @ $KMI ==="
-if make -C "$KDIR" M=/tmp/lkm4ctr/vendor LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-    cp /tmp/lkm4ctr/vendor/lkm4ctr.ko "$OUT/lkm4ctr-$KMI.ko" && log "  [OK]"
+if make -C "$KDIR" M=$WS/src/lkm4ctr/vendor LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
+    cp $WS/src/lkm4ctr/vendor/lkm4ctr.ko "$OUT/lkm4ctr-$KMI.ko" && log "  [OK]"
 else
     warn "lkm4ctr @ $KMI"
 fi
@@ -172,10 +172,10 @@ fi
 # 编之前先 clean：两个变体共用同一批 .o，不清理会拿到上一次的产物。
 # ---------------------------------------------------------------------------
 log "=== lkm4ctr_lite @ $KMI ==="
-make -C "$KDIR" M=/tmp/lkm4ctr/vendor clean >/dev/null 2>&1 || true
-if make -C "$KDIR" M=/tmp/lkm4ctr/vendor VNS_LITE=1 LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-    if [ -f /tmp/lkm4ctr/vendor/lkm4ctr_lite.ko ]; then
-        cp /tmp/lkm4ctr/vendor/lkm4ctr_lite.ko "$OUT/lkm4ctr-lite-$KMI.ko" && log "  [OK]"
+make -C "$KDIR" M=$WS/src/lkm4ctr/vendor clean >/dev/null 2>&1 || true
+if make -C "$KDIR" M=$WS/src/lkm4ctr/vendor VNS_LITE=1 LKM4CTR_LOG_DMESG=y KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
+    if [ -f $WS/src/lkm4ctr/vendor/lkm4ctr_lite.ko ]; then
+        cp $WS/src/lkm4ctr/vendor/lkm4ctr_lite.ko "$OUT/lkm4ctr-lite-$KMI.ko" && log "  [OK]"
     else
         warn "lkm4ctr_lite @ $KMI (无产物)"
     fi

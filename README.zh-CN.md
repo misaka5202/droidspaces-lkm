@@ -397,7 +397,7 @@ Droidspaces 的每一项检查现在都通过，包括三项看起来模块补�
 |------|------|
 | `CPU limit support` | `droidspaces_core` 仿真 `cpu.max` + 补注册 `sched_cfs_bandwidth_slice_us` sysctl |
 | `Process limit support` | `droidspaces_core` 仿真 pids 控制器，hook `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit`，inline 优先、kprobe 兜底 |
-| `Sandboxing (user namespaces)` | `lkm4ctr` 通过 `patches/0001-expose-ns-user.patch` 暴露 `/proc/<pid>/ns/user` |
+| `Sandboxing (user namespaces)` | `lkm4ctr` 暴露 `/proc/<pid>/ns/user`（源码在 `src/lkm4ctr`，导入时已应用 `0001-expose-ns-user`） |
 
 userns 这一项要**三个修复叠加**，少任何一个都只会得到一个"检查全绿但用不了"
 的半成品：

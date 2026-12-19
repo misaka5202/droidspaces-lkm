@@ -51,11 +51,6 @@ on:
         required: false
         type: string
         default: '20260828'
-      upstream_ref:
-        description: 'lkm4ctr 上游 ref / upstream lkm4ctr ref'
-        required: false
-        type: string
-        default: 'lkm4ctr'
       package:
         description: '是否打包模块 zip 与源码快照（只有发布需要）/ Package the module zip and source snapshot (release only)'
         required: false
@@ -85,11 +80,6 @@ on:
         required: false
         type: string
         default: '20260828'
-      upstream_ref:
-        description: 'lkm4ctr 上游 ref / upstream lkm4ctr ref'
-        required: false
-        type: string
-        default: 'lkm4ctr'
       # 手动跑全量时通常也想要 zip 产物；这个开关只影响是否打包，
       # 不发布 —— 发布始终走 release.yml 打 tag。
       #
@@ -163,25 +153,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Fetch upstream and apply patches
-        run: |
-          set -euxo pipefail
-          command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git ca-certificates; }
-          rm -rf /tmp/lkm4ctr
-          if ! git clone --depth=1 --branch "${{ inputs.upstream_ref || 'lkm4ctr' }}" \
-                 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr 2>/dev/null; then
-            git clone --depth=1 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr
-          fi
-          echo ">>> upstream HEAD: $(git -C /tmp/lkm4ctr rev-parse --short HEAD)"
-          # 本地补丁 (若有) / local patches, if any
-          if [ -d "$GITHUB_WORKSPACE/patches" ]; then
-            for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
-              [ -f "$p" ] || continue
-              echo ">>> 应用 / applying $(basename "$p")"
-              git -C /tmp/lkm4ctr apply -v "$p"
-            done
-          fi
 
       - name: Compile modules
         env:
@@ -356,36 +327,7 @@ jobs:
           set -euo pipefail
           rm -rf /tmp/src
           mkdir -p /tmp/src
-          # 1) 上游 lkm4ctr + 本地补丁 / upstream lkm4ctr plus local patches
-          if git clone --depth=1 --branch "${{ inputs.upstream_ref || 'lkm4ctr' }}" \
-               https://github.com/cyanmint/lkm4ctr.git /tmp/src/lkm4ctr 2>/dev/null; then
-            :
-          else
-            git clone --depth=1 https://github.com/cyanmint/lkm4ctr.git /tmp/src/lkm4ctr
-          fi
-          if [ -d patches ]; then
-            # 必须用 $PWD 拼绝对路径：git -C 把 git 的工作目录切到 /tmp/src/lkm4ctr，
-            # 而 $p 是仓库内相对路径（patches/00xx-*.patch）。原来写成字面量 "PWD/$p"
-            # 少了 $，路径永远解析不到；末尾又 || true 把失败全吞了 —— 结果是 GPL
-            # 源码快照里的源码没打这些补丁，和实际出货的 .ko 不一致，而且没有任何
-            # 报错。现在解析绝对路径、失败就明确中断（补丁本应按序干净应用）。
-            #
-            # Absolute paths via $PWD are required: git -C switches the working
-            # directory to /tmp/src/lkm4ctr while $p is repo-relative
-            # (patches/00xx-*.patch). The old literal "PWD/$p" was missing the
-            # $, so it never resolved, and a trailing || true swallowed every
-            # failure - the GPL snapshot then shipped unpatched sources that did
-            # not match the .ko, silently. Now the path is absolute and a
-            # failure aborts loudly (patches are supposed to apply cleanly).
-            for p in "$PWD"/patches/*.patch; do
-              [ -f "$p" ] || continue
-              if ! git -C /tmp/src/lkm4ctr apply "$p"; then
-                echo "::error::补丁应用失败 / patch failed: $p —— GPL 源码快照会与出货 .ko 不一致 / the GPL snapshot would not match the shipped .ko"
-                exit 1
-              fi
-            done
-          fi
-          rm -rf /tmp/src/lkm4ctr/.git
+          # 1) lkm4ctr 源码已在仓库内 / lkm4ctr sources are vendored in this repo
           # 2) 本仓库全部内容（构建脚本、补丁、文档、update.json 都在里面）
           # 2) everything in this repo (build scripts, patches, docs, update.json)
           tar cf - --exclude=.git --exclude=dist --exclude=out . | ( cd /tmp/src && tar xf - )

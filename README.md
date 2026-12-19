@@ -459,7 +459,7 @@ impossible from a module:
 |-------|-----|
 | `CPU limit support` | `droidspaces_core` emulates `cpu.max`, and registers the `sched_cfs_bandwidth_slice_us` sysctl the check also wants |
 | `Process limit support` | `droidspaces_core` emulates the pids controller, hooking `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit` inline-first with a kprobe fallback |
-| `Sandboxing (user namespaces)` | `lkm4ctr` exposes `/proc/<pid>/ns/user` via `patches/0001-expose-ns-user.patch` |
+| `Sandboxing (user namespaces)` | `lkm4ctr` exposes `/proc/<pid>/ns/user` (vendored in `src/lkm4ctr`, patch `0001-expose-ns-user` applied at import) |
 
 The CPU one has a second precondition that is easy to miss: Droidspaces also
 requires `/proc/sys/kernel/sched_cfs_bandwidth_slice_us` to exist, and that sysctl
