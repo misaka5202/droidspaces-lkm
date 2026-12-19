@@ -11,6 +11,14 @@ const ROUTES = ['auto', 'anland6', 'desktop5'];
 const MODULES = [
   'lkm4ctr', 'droidspaces_core', 'mali_nsfix', 'vkms'
 ];
+// 组件名与 src/core/core_main.c 的组件表一致；写进 component_blacklist。
+const COMPONENTS = [
+  'pids', 'cpu', 'uart_guard', 'devtmpfs', 'ip6nat', 'macvlan'
+];
+// 组件只有启用/禁用两态（没有 route 默认），'' 不参与。
+const COMP_OPTS = ['1', '0'];
+let moduleSel = {};
+let compSel = {};
 
 const $ = (id) => document.getElementById(id);
 
@@ -201,6 +209,11 @@ const MODULES_CMD = [
   ),
   ...MODULES.map((m) =>
     `grep -q '^${m} ' /proc/modules && echo "ld:${m}=yes" || echo "ld:${m}=no"`
+  ),
+  // 组件黑名单：0 = 在黑名单里（不启动），1 = 启用。
+  ...COMPONENTS.map((c) =>
+    `bl=$(tr -d ' \t\r\n' < ${MOD}/component_blacklist 2>/dev/null); ` +
+    `case ",${bl}," in *",${c},"*) echo "cb:${c}=0" ;; *) echo "cb:${c}=1" ;; esac`
   )
 ].join('; ');
 
@@ -269,9 +282,31 @@ function renderModules(d) {
   host.querySelectorAll('.seg-btn').forEach((b) => {
     b.addEventListener('click', () => setSwitch(b.dataset.m, b.dataset.v));
   });
+  const chost = $('component-switches');
+  chost.innerHTML = COMPONENTS.map((c) => {
+    const seg = COMP_OPTS.map((v) =>
+      `<button type="button" class="seg-btn" data-c="${c}" data-v="${v}">${swLabel(v)}</button>`
+    ).join('');
+    const on = compSel[c] !== '0';
+    return (
+      `<div class="row sw-row">` +
+        `<span class="sw-name"><b>${c}</b>` +
+          `<small>${t('modules.state')} · ${t(on ? 'state.loaded' : 'state.notLoaded')}</small></span>` +
+        `<span class="seg" data-seg="${c}">${seg}</span>` +
+      `</div>`
+    );
+  }).join('');
+  chost.querySelectorAll('.seg-btn').forEach((b) => {
+    b.addEventListener('click', () => setCompSwitch(b.dataset.c, b.dataset.v));
+  });
   markSwitches();
   const lkmOff = moduleSel.lkm4ctr === '0';
   $('lkm4ctr-warn').hidden = !lkmOff;
+}
+
+function setCompSwitch(name, val) {
+  compSel[name] = val;
+  markSwitches();
 }
 
 function setSwitch(name, val) {
@@ -283,6 +318,10 @@ function setSwitch(name, val) {
 function markSwitches() {
   document.querySelectorAll('#module-switches .seg-btn').forEach((b) => {
     b.classList.toggle('is-on', (moduleSel[b.dataset.m] ?? '') === b.dataset.v);
+  });
+  document.querySelectorAll('#component-switches .seg-btn').forEach((b) => {
+    const cur = compSel[b.dataset.c] === '0' ? '0' : '1';
+    b.classList.toggle('is-on', cur === b.dataset.v);
   });
 }
 
@@ -392,6 +431,10 @@ async function refreshModules() {
     const v = d[`sw:${m}`];
     moduleSel[m] = (v === '1' || v === '0') ? v : '';
   });
+  compSel = {};
+  COMPONENTS.forEach((c) => {
+    compSel[c] = d[`cb:${c}`] === '0' ? '0' : '1';
+  });
   renderModules(d);
 }
 
@@ -410,7 +453,12 @@ async function applyModules() {
     // 全部跟随默认 = 删除文件；service.sh 见不到文件即全走默认。
     cmd = `rm -f ${MOD}/ko_switch && sync`;
   }
-  const r = await sh(cmd);
+  // 组件黑名单单独落盘：off 的组件写进 component_blacklist，全启用则删文件。
+  const off = COMPONENTS.filter((c) => compSel[c] === '0');
+  const cmd2 = off.length
+    ? `mkdir -p ${MOD} && printf '${off.join(',')}\n' > ${MOD}/component_blacklist && sync`
+    : `rm -f ${MOD}/component_blacklist && sync`;
+  const r = await sh(`${cmd}; ${cmd2}`);
   toast(t(r.errno === 0 ? 'modules.toast.saved' : 'modules.toast.saveFailed'));
   await refreshModules();
 }

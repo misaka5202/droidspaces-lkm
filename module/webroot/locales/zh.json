@@ -7,6 +7,7 @@
   "tab.modules": "模块",
   "modules.title": "模块加载开关",
   "modules.desc": "选择开机加载哪些 .ko。默认跟随内置的路线判定。改动重启后生效。",
+  "modules.components": "droidspaces_core 的组件",
   "modules.apply": "应用（重启后生效）",
   "modules.state": "开机状态",
   "modules.default": "默认",

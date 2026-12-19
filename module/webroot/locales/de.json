@@ -41,6 +41,7 @@
   "tab.modules": "Modules",
   "modules.title": "Module load switches",
   "modules.desc": "Choose which .ko files load at boot. Default follows the built-in route logic. Takes effect after reboot.",
+  "modules.components": "droidspaces_core components",
   "modules.apply": "Apply (reboot required)",
   "modules.state": "Boot state",
   "modules.default": "Default",
