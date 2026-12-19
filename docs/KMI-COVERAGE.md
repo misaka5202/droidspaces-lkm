@@ -226,3 +226,26 @@ KMIs, so `ds_abi` resolves them at load time:
   `missing` counts the offsets taken from it.
 - **KMI selection is exact at the version boundary** (`6.1` never matches
   `6.12`), so a new kernel minor picks its own table, not the neighbouring one.
+
+## Runtime ABI resolution: BTF first, fallback table second
+
+`src/abi/` is how one source learns each kernel's struct layout at boot instead of
+at compile time:
+
+- `btf.c` parses the kernel's own BTF (`/sys/kernel/btf/vmlinux`, or the module's
+  BTF) and resolves a `(struct, field)` pair to its byte offset. Every KMI whose
+  kernel ships BTF takes this path, so a new vendor kernel usually needs no
+  source change at all.
+- `fallback.c` holds one table per KMI family (`5.10`, `5.15`, `6.1`, `6.6`,
+  `6.12`), selected by prefix plus boundary match on `uname -r` (so `6.1` never
+  matches `6.12.x`). It is used only when BTF is missing or unreadable, and its
+  entries are the DDK's own compile-time offsets, generated from the ABI probe's
+  `ABI-OFFSET` lines with `scripts/abi/make-fallback.py`.
+- Every probe boot prints one summary line:
+  `ABI-SUMMARY btf=<present|absent> kmi=<table> checks=39 match=39 missing=0 mismatch=0`.
+  The QEMU gate fails a run when a BTF-present kernel reports a mismatch, or when
+  a BTF-absent kernel is missing entries from its table.
+
+Adding a KMI: boot `abi_probe` on it, save the console, run
+`scripts/abi/make-fallback.py <console>`, paste the entries into a new table and
+add the matching `TABLE("<kmi>", ...)` row.

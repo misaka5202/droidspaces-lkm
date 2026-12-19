@@ -194,3 +194,13 @@ py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko 
   `ABI ... btf=present|absent types=N match=N mismatch=N fallback=<kmi> missing=N`。
   `mismatch=0` 是判定条件；`fallback` 是实际使用的表，`missing` 是从表里取了几个偏移。
 - **版本边界精确匹配**（`6.1` 不会匹配 `6.12`），新内核小版本会用自己的表，而不是邻居的表。
+
+## 运行期 ABI 解析：优先 BTF，其次兜底表
+
+`src/abi/` 让同一份源码在启动时（而不是编译时）获知每个内核的结构布局：
+
+- `btf.c` 解析内核自带的 BTF（`/sys/kernel/btf/vmlinux` 或模块自身的 BTF），把 `(struct, field)` 解析成字节偏移。内核带 BTF 的 KMI 都走这条路，所以通常换一个新厂商内核不需要改源码。
+- `fallback.c` 每个 KMI 家族一张表（`5.10`、`5.15`、`6.1`、`6.6`、`6.12`），按 `uname -r` 前缀加边界匹配选表（所以 `6.1` 不会匹配 `6.12.x`）。只有 BTF 缺失或不可读时才用它，条目是 DDK 自己的编译期偏移，由 ABI 探针的 `ABI-OFFSET` 行经 `scripts/abi/make-fallback.py` 生成。
+- 每次探针启动都打印一行汇总：`ABI-SUMMARY btf=<present|absent> kmi=<table> checks=39 match=39 missing=0 mismatch=0`。带 BTF 的内核出现 mismatch、或不带 BTF 的内核在表里缺条目，QEMU 门禁都会判失败。
+
+新增 KMI：在该 KMI 上启动 `abi_probe`，保存控制台，运行 `scripts/abi/make-fallback.py <console>`，把条目粘进新表并加上对应的 `TABLE("<kmi>", ...)` 行。
