@@ -114,6 +114,7 @@ dlog "moddir: $MODDIR"
 # the lkm/ candidates it tries to load. Two copies would drift apart silently.
 KREL=$(uname -r)
 [ -f "$MODDIR/kmi.sh" ] && . "$MODDIR/kmi.sh"
+[ -f "$MODDIR/ko.sh" ] && . "$MODDIR/ko.sh"
 KMI=$(dsl_detect_kmi 2>/dev/null)
 dlog "kmi:     ${KMI:-unknown}"
 
@@ -390,6 +391,16 @@ load_mod() {
     fi
     local name
     name=$(basename "$ko" .ko)
+
+    # 单二进制：先把 vermagic 改成本机内核的 release（.modinfo 字段等长
+    # 就地替换）。放不下或读不到就保持原样，下面的 KMI 检查照旧把关。
+    if type dsl_ko_vermagic_patch >/dev/null 2>&1; then
+        if dsl_ko_vermagic_patch "$ko" 2>/dev/null; then
+            :
+        else
+            dlog "[WARN] $base: vermagic kept as packaged"
+        fi
+    fi
 
     # 先验 vermagic：KMI 选错时 insmod 只会报 "unknown symbol in module"，
     # 把"模块对不上内核"这条真因埋掉（issues/1 就是这么被误判的）。

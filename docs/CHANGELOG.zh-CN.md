@@ -27,9 +27,12 @@
 - `.github/workflows/qemu.yml`：编一个 KMI 的模块，用 DDK 的 `vmlinux` 取出可启动的
   `Image`，在 QEMU 里带着 initramfs 启动并逐个加载模块。只跑测试，从不发布。
 - `module/kmi.sh`：`customize.sh` 与 `service.sh` 共用的一份 KMI 推导逻辑。
+- `module/ko.sh`：读取 `.ko` 的完整 vermagic，并把 release 原地等长改写成本机内核的，
+  一个二进制可服务多个 KMI；目标串放不进固定的 `.modinfo` 字段时拒绝改写，保留打包值。
 
 ### 变更
 
+- `service.sh` 与 `customize.sh` 在加载前先改写 vermagic。
 - `vkms` 拆成独立的附加包（`droidspaces-lkm-vkms-arm64-<version>.zip`），主包只保留
   默认会加载的模块。
 - 安装器按本机 KMI 把候选放进 `lkm/`，主模块改名 `droidspaces_core.ko`，依次试

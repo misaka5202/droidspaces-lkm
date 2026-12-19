@@ -424,7 +424,7 @@ jobs:
           cp dist/symcheck-*.txt "$STAGE/ko/" 2>/dev/null || echo "::warning::没有 symcheck 清单 / no symcheck lists"
           cp module/module.prop module/customize.sh module/post-fs-data.sh module/service.sh \
           module/uninstall.sh module/action.sh module/boot-completed.sh module/i18n.sh \
-          module/kmi.sh "$STAGE/"
+          module/kmi.sh module/ko.sh "$STAGE/"
           # WebUI（KernelSU 模块页）：页面与脚本一起进包
           # WebUI (KernelSU module page): page and scripts ship together
           cp -R module/webroot "$STAGE/"

@@ -23,9 +23,14 @@ documented there as well.
   attach to (`kprobe-coverage.txt`). CI-only, never publishes.
 - `module/kmi.sh`: one shared KMI detection routine used by `customize.sh`
   and `service.sh` alike.
+- `module/ko.sh`: reads a `.ko`'s full vermagic and rewrites its release in
+  place to the running kernel's, so one binary can serve several KMIs. A
+  target string that does not fit the fixed `.modinfo` field is refused and
+  the packaged value is kept.
 
 ### Changed
 
+- `service.sh` and `customize.sh` rewrite vermagic right before loading.
 - `vkms` ships as a separate add-on package
   (`droidspaces-lkm-vkms-arm64-<version>.zip`); the main package keeps the
   modules that load by default.

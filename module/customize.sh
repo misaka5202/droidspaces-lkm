@@ -196,6 +196,7 @@ ui_print "  6.x: https://github.com/misaka5202/droidspaces-anland6-rootfs"
 # retries at boot with the same KMI logic.
 # ---------------------------------------------------------------------------
 [ -f "$MODPATH/kmi.sh" ] && . "$MODPATH/kmi.sh"
+[ -f "$MODPATH/ko.sh" ] && . "$MODPATH/ko.sh"
 INSTALL_KMI=""
 command -v dsl_detect_kmi >/dev/null 2>&1 && INSTALL_KMI=$(KREL="$KREL" dsl_detect_kmi 2>/dev/null)
 ui_print "- $(msg "$M_LKM_KMI" "${INSTALL_KMI:-unknown}")"
@@ -216,6 +217,8 @@ if [ -n "$INSTALL_KMI" ] && [ -d "$MODPATH/ko" ]; then
     else
         mv "$LKM_DIR/lkm4ctr-$INSTALL_KMI.ko" "$LKM_DIR/droidspaces_core.ko"
         _ko="$LKM_DIR/droidspaces_core.ko"
+        # 试加载前把 vermagic 改成本机 release；放不下就算了，照旧试。
+        type dsl_ko_vermagic_patch >/dev/null 2>&1 && dsl_ko_vermagic_patch "$_ko" 2>/dev/null
         _loaded=0
         if command -v ksud >/dev/null 2>&1; then
             _out=$(timeout 20 ksud insmod "$_ko" 2>&1) && _loaded=1

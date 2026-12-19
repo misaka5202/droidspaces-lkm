@@ -756,6 +756,7 @@ module/
 ├── action.sh          Action button; `route` and `doctor` subcommands
 ├── i18n.sh            install/action/service strings
 ├── kmi.sh             one KMI detection routine, shared by customize.sh and service.sh
+├── ko.sh              vermagic read + in-place rewrite, shared by customize.sh and service.sh
 ├── webroot/           KernelSU WebUI (Home / Route / Modules / Diagnostics / About)
 └── ko/                per-KMI .ko + symcheck-*.txt
 ```
