@@ -75,12 +75,12 @@ static void ctl_probe_resolve(void)
 
 	/*
 	 * 函数地址走 hk_resolve：它自带三条解析路径（消费者回调 →
-	 * kallsyms 遍历 → 一次性 kprobe）。下面的数据锚点仍然走
-	 * KallRecon，因为 hk_resolve 会顺着跳板解析，对数据地址不适用。
+	 * kallsyms 遍历 → 一次性 kprobe）。数据锚点走 hk_resolve_data，
+	 * 它不跟跳板（见 ctl_anchors_resolve）。
 	 *
 	 * Function addresses go through hk_resolve (three resolution paths);
-	 * the data anchors below stay on KallRecon because hk_resolve follows
-	 * stubs, which is wrong for a data address.
+	 * data anchors go through hk_resolve_data, which does not follow
+	 * stubs (see ctl_anchors_resolve).
 	 */
 	a = hk_resolve("register_kprobe");
 	if (a && ctl_is_kptr(a))
@@ -128,13 +128,15 @@ int __nocfi ctl_anchors_resolve(struct ctl_anchors *a)
 {
 	if (!a)
 		return -EINVAL;
-	if (!kallrecon_klp_fn)
-		return -ENODEV;
 
-	a->subsys = kallrecon_klp_call("cgroup_subsys");
-	a->init_css = kallrecon_klp_call("init_css_set");
-	a->dfl_root = kallrecon_klp_call("cgrp_dfl_root");
-	a->init_task = kallrecon_klp_call("init_task");
+	/*
+	 * 数据地址不能跟着跳板解析，所以走 hk_resolve_data。
+	 * Data addresses must not follow stubs, hence hk_resolve_data.
+	 */
+	a->subsys = hk_resolve_data("cgroup_subsys");
+	a->init_css = hk_resolve_data("init_css_set");
+	a->dfl_root = hk_resolve_data("cgrp_dfl_root");
+	a->init_task = hk_resolve_data("init_task");
 
 	if (!a->subsys || !a->init_css || !a->dfl_root || !a->init_task)
 		return -EOPNOTSUPP;
