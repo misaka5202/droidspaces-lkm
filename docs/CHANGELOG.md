@@ -31,12 +31,11 @@ documented there as well.
 - `src/cgrouplimits/component.{c,h}`: the component framework. `component_blacklist` (comma-separated names) skips a component at load time, a component that fails to start is skipped rather than fatal, and the module stays up while at least one component runs.
 - `src/core/`: `droidspaces_core.ko`, one module built from `src/core/`,
   `src/cgrouplimits/`, `src/devtmpfs_lkm/` and `src/net_ip6nat/` with
-  `-DDROID_COMPONENT_BUILD`. It carries `pids`, `cpu`, `uart_guard`,
-  `devtmpfs`, `ip6nat` and `macvlan` (copied from the kernel tree and
-  rewritten by `scripts/patch_macvlan.py`) as independently degrading
-  components; the shared `hk` engine is initialized once in `core_main.c`.
-  `lkm4ctr`, `vkms` and `mali_nsfix` remain separate modules for now
-  (P7 step 2).
+  `-DDROID_COMPONENT_BUILD`. It carries `lkm4ctr`, `pids`, `cpu`,
+  `uart_guard`, `devtmpfs`, `ip6nat` and `macvlan` (copied from the kernel
+  tree and rewritten by `scripts/patch_macvlan.py`) as independently
+  degrading components; the shared `hk` engine is initialized once in
+  `core_main.c`. `vkms` and `mali_nsfix` remain separate modules (P7 step 3).
 - `qemu.yml` gates for the ABI summary line, the kprobe data resolution (`KPROBE-DATA`) and the instruction-decoding fallback.
 
 ### Changed
@@ -49,11 +48,12 @@ documented there as well.
   `droidspaces_core-<kmi>.ko` directly through `ksud insmod`, then
   `lkm/lkmloader`, then `insmod`. A failure is reported but never fatal:
   `service.sh` retries at boot.
-- `service.sh` loads `droidspaces_core` with `devtmpfs_probe=2` after `lkm4ctr`
-  and maps the legacy `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` /
-  `macvlan` switch keys and `disable_pids` / `disable_cpu` /
-  `disable_uart_guard` files onto `component_blacklist`. QEMU's required
-  module set is now `lkm4ctr` and `droidspaces_core`.
+- `service.sh` loads `droidspaces_core` with `devtmpfs_probe=2` and maps
+  the legacy `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` / `macvlan`
+  switch keys, `lkm4ctr=0` and the `disable_pids` / `disable_cpu` /
+  `disable_uart_guard` files onto `component_blacklist`. If core itself
+  fails to load it tries `lkm4ctr-lite` and retries core with `lkm4ctr`
+  blacklisted. QEMU's required module set is now `droidspaces_core`.
 - Packaging enforces the size gates: one KMI's compressed set ≤ 2 MB and the
   combined package ≤ 15 MB.
 
@@ -65,6 +65,10 @@ documented there as well.
 - `macvlan` as a standalone module: its source is copied from the kernel tree
   into the `droidspaces_core` build now, and the legacy `macvlan=0` switch key
   maps onto `component_blacklist`.
+- `lkm4ctr` as a standalone module: its sources are vendored in
+  `src/lkm4ctr/` and built into `droidspaces_core` now. `lkm4ctr-lite` is
+  still built as a fallback that `service.sh` only loads when core cannot
+  load at all.
 - The standalone `devtmpfs_lkm`, `ip6table_nat` and `droid_lkm_cg` build targets
   and Makefiles: their sources are built into `droidspaces_core.ko` now; their
   `src/` directories remain as component sources.

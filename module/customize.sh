@@ -45,7 +45,7 @@ case "$major" in
     *)    ui_print "! ${M_KERNEL_UNSUPPORTED}: ${major:-?}" ;;
 esac
 
-ui_print "- ${M_COMPONENTS}: lkm4ctr / droidspaces_core / vkms / mali_nsfix"
+ui_print "- ${M_COMPONENTS}: droidspaces_core / vkms / mali_nsfix"
 ui_print "-                droidspaces_core: pids / cpu / uart_guard / devtmpfs / ip6nat"
 ui_print "- ${M_LOAD_STAGE}"
 

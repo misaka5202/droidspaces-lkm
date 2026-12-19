@@ -30,10 +30,10 @@
   一个二进制可服务多个 KMI；目标串放不进固定的 `.modinfo` 字段时拒绝改写，保留打包值。
 - `src/core/`：`droidspaces_core.ko`，由 `src/core/`、`src/cgrouplimits/`、
   `src/devtmpfs_lkm/`、`src/net_ip6nat/` 以 `-DDROID_COMPONENT_BUILD` 合并构建。
-  它把 `pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat` 与 `macvlan`
-  （从内核树复制、由 `scripts/patch_macvlan.py` 改写）作为可独立降级的组件，
-  共用一份在 `core_main.c` 初始化的 `hk` 引擎。本步是 P7 第 2 步，`lkm4ctr`、
-  `vkms`、`mali_nsfix` 暂时仍为独立模块。
+  它把 `lkm4ctr`、`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat` 与
+  `macvlan`（从内核树复制、由 `scripts/patch_macvlan.py` 改写）作为可独立降级的
+  组件，共用一份在 `core_main.c` 初始化的 `hk` 引擎。`vkms`、`mali_nsfix`
+  仍为独立模块（P7 第 3 步）。
 
 ### 变更
 
@@ -43,10 +43,11 @@
 - 安装器按本机 KMI 把候选放进 `lkm/`，直接用 `droidspaces_core-<kmi>.ko` 依次试
   `ksud insmod` → `lkm/lkmloader` → `insmod`；失败只提示，不阻断安装，开机由
   `service.sh` 重试。
-- `service.sh` 在 `lkm4ctr` 之后带 `devtmpfs_probe=2` 加载 `droidspaces_core`，并把旧的
-  `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` / `macvlan` 开关键与
-  `disable_pids` / `disable_cpu` / `disable_uart_guard` 文件映射到
-  `component_blacklist`。QEMU 必需模块集改为 `lkm4ctr`、`droidspaces_core`。
+- `service.sh` 带 `devtmpfs_probe=2` 加载 `droidspaces_core`，并把旧的
+  `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` / `macvlan` 开关键、
+  `lkm4ctr=0` 与 `disable_pids` / `disable_cpu` / `disable_uart_guard` 文件映射到
+  `component_blacklist`。core 整体装不上时先试 `lkm4ctr-lite`，再带
+  `component_blacklist=lkm4ctr` 重试 core。QEMU 必需模块集改为 `droidspaces_core`。
 - 打包增加体积门槛：单个 KMI 的压缩包 ≤ 2 MB，合并包 ≤ 15 MB。
 - QEMU 启动验证覆盖全部 7 个 KMI：必需模块全部加载，钩子目标解析或干净降级，`ABI-SUMMARY` 每项 `mismatch=0`。
 
@@ -56,6 +57,8 @@
 - `uart_guard` 独立模块：现在是 `droidspaces_core` 的一个组件。
 - `macvlan` 独立模块：源码现在从内核树复制进 `droidspaces_core` 的构建，旧的
   `macvlan=0` 开关键映射到 `component_blacklist`。
+- `lkm4ctr` 独立模块：源码已移植进 `src/lkm4ctr/` 并编入 `droidspaces_core`；
+  `lkm4ctr-lite` 仍会构建，仅当 core 完全装不上时由 `service.sh` 加载。
 - 独立的 `devtmpfs_lkm`、`ip6table_nat`、`droid_lkm_cg` 构建目标与 Makefile：源码现在编入
   `droidspaces_core.ko`，对应 `src/` 目录保留为组件源码。
 - WebUI 的显示路线页与页签：路线仍可在安装时（音量键）、`module/route`

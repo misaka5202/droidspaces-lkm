@@ -5,7 +5,7 @@ run-name: Module build · KMI ${{ inputs.kmis || 'all' }}${{ inputs.package && '
 # 并打包成一个按 KMI 自动选择的 KernelSU 模块。
 #
 # 产物:
-#   lkm4ctr-<kmi>.ko        命名空间 (PID/UTS/IPC/SYSVIPC/POSIX_MQUEUE)
+#   lkm4ctr-lite-<kmi>.ko   回退用命名空间模块 (不带 vendored overlayfs)
 #   droidspaces_core-<kmi>.ko  devtmpfs + IPv6 NAT + macvlan + pids/cpu/uart_guard 组件
 #   droidspaces-lkm-arm64-<ver>.zip   唯一模块包, 内含全部 KMI, 开机按 osrelease 自动选
 #   source-<tag>.tar.gz              对应源码快照 (GPL-2.0 要求)
@@ -19,7 +19,7 @@ run-name: Module build · KMI ${{ inputs.kmis || 'all' }}${{ inputs.package && '
 # KMIs and package them into ONE KernelSU module that auto-selects by KMI.
 #
 # Outputs:
-#   lkm4ctr-<kmi>.ko        namespaces (PID/UTS/IPC/SYSVIPC/POSIX_MQUEUE)
+#   lkm4ctr-lite-<kmi>.ko   fallback namespaces (no vendored overlayfs)
 #   droidspaces_core-<kmi>.ko  devtmpfs + IPv6 NAT + macvlan + pids/cpu/uart_guard components
 #   droidspaces-lkm-arm64-<ver>.zip   the only module zip, all KMIs inside,
 #                                    selected at boot from osrelease

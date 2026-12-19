@@ -43,8 +43,7 @@
 
 | Module | Purpose | CONFIG it stands in for | Autoload |
 |--------|---------|------------------------|:---:|
-| `lkm4ctr.ko` | Namespace core | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` | ✅ |
-| `droidspaces_core.ko` | Shared core: `devtmpfs` (filesystem registration), `ip6nat` (IPv6 NAT), `macvlan` (per-container LAN IP), `pids` + `cpu` (cgroup limit emulation), `uart_guard` (tty attribute protection) | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `MACVLAN` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / none (tty guard) | ✅ |
+| `droidspaces_core.ko` | Everything in one module: `lkm4ctr` (PID/UTS/IPC/SYSVIPC/POSIX_MQUEUE namespaces), `devtmpfs` (filesystem registration), `ip6nat` (IPv6 NAT), `macvlan` (per-container LAN IP), `pids` + `cpu` (cgroup limit emulation), `uart_guard` (tty attribute protection) | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` / `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `MACVLAN` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / none (tty guard) | ✅ |
 | `vkms.ko` | Virtual DRM device, provides a render node | `DRM_VKMS` (with `DRIVER_RENDER` patch) | ⭕ |
 | `mali_nsfix.ko` | Redirects `mali_kbase`'s pid lookup so GPU contexts can be created in a PID namespace | none (fixes a driver assumption; see [its README](src/mali_nsfix/README.md)) | 🔵 |
 
@@ -52,10 +51,10 @@ Autoload marks: ✅ loads at boot · 🔵 loads at boot on Mali platforms only �
 ⭕ not loaded by default — create `enable_vkms` in the module directory to load
 it.
 
-**Three of the four load at boot,** subject to the platform conditions below;
+**Two of the three load at boot,** subject to the platform conditions below;
 `vkms` is the exception and needs an explicit opt-in. `droidspaces_core` carries
 the supplementary components (`devtmpfs`, `ip6nat`, `macvlan`, `pids`,
-`cpu`, `uart_guard`) in one module: each component initializes independently, and one
+`cpu`, `uart_guard`) next to `lkm4ctr` in one module: each component initializes independently, and one
 that fails is skipped with a warning instead of taking the others down. To load
 fewer than the defaults, use the **Modules tab in the WebUI** (writes
 `ko_switch`, see
@@ -168,11 +167,12 @@ one bad line (wrong name, value other than `0`/`1`, missing `=`) is logged as a
 warning and ignored, never affecting the other modules.
 
 Components merged into one module (`droidspaces_core`) can also be switched off
-one by one: write a comma-separated list of component names (`pids`, `cpu`,
-`uart_guard`, `devtmpfs`, `ip6nat`, `macvlan`) into
+one by one: write a comma-separated list of component names (`lkm4ctr`, `pids`,
+`cpu`, `uart_guard`, `devtmpfs`, `ip6nat`, `macvlan`) into
 `/data/adb/modules/droidspaces_lkm/component_blacklist`. `service.sh` passes it
 as the `component_blacklist=` module parameter and also maps the old
-`devtmpfs_lkm=0` / `ip6table_nat=0` / `droid_lkm_cg=0` / `macvlan=0` switch keys and the
+`devtmpfs_lkm=0` / `ip6table_nat=0` / `droid_lkm_cg=0` / `macvlan=0` switch keys (and
+`lkm4ctr=0`) and the
 `disable_pids` / `disable_cpu` / `disable_uart_guard` files onto it. A missing
 or empty file keeps every component enabled, and a component that fails to
 initialize is skipped with a warning instead of taking the whole module down.
@@ -250,7 +250,6 @@ updateJson=https://cdn.jsdelivr.net/gh/misaka5202/droidspaces-lkm@master/update.
 ### 3.2 Manual insmod
 
 ```sh
-insmod lkm4ctr-<kmi>.ko
 insmod droidspaces_core-<kmi>.ko devtmpfs_probe=2
 insmod vkms-<kmi>.ko
 ```
@@ -826,7 +825,7 @@ adapted:
 
 | Component | Origin | License |
 |-----------|--------|---------|
-| `lkm4ctr` (`vendor/` + `glue/`) | [cyanmint/lkm4ctr](https://github.com/cyanmint/lkm4ctr) | see its `copying.txt`; `vendor/kernel/` comes from Linux, **GPL-2.0-only** |
+| `lkm4ctr` (`src/lkm4ctr/vendor/` + `glue/`, inside `droidspaces_core`) | [cyanmint/lkm4ctr](https://github.com/cyanmint/lkm4ctr) | see its `copying.txt`; `vendor/kernel/` comes from Linux, **GPL-2.0-only** |
 | `devtmpfs_lkm` / `ip6table_nat` / `macvlan` (in `droidspaces_core`) | [ai-luo2006/droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | GPL-2.0 |
 | `droidspaces_core` (`pids` / `cpu` / `uart_guard`) | pids controller ported from the same project's Plan B, plus an original CPU quota controller | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) — kernel hook library, adapted | GPL-2.0 |
