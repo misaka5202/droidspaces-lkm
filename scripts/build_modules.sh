@@ -274,7 +274,10 @@ fi
 # 4) devtmpfs_lkm / ip6table_nat —— 仓库内实现
 # ---------------------------------------------------------------------------
 for m in devtmpfs net_ip6nat; do
-    SRC="$WS/extra/$m"
+    case "$m" in
+        devtmpfs)   SRC="$WS/extra/devtmpfs" ;;
+        net_ip6nat) SRC="$WS/src/net_ip6nat" ;;
+    esac
     [ -f "$SRC/Makefile" ] || continue
     log "=== $m @ $KMI ==="
     find "$SRC" -name '*.o' -delete 2>/dev/null || true
