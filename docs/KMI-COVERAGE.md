@@ -186,8 +186,9 @@ py -3 tools/rewrite_ko.py --vermagic '<target vermagic>' --drop-versions foo.ko 
   the field holds 56 bytes (`6.1.166-dirty SMP preempt mod_unload modversions aarch64`),
   while the 5.15 string (`5.15.202-android13-5.15.202_r00-dirty ...`, 80 bytes)
   and the 5.10 string (`5.10.252-dirty ...`, 57 bytes) do not fit. Build with
-  the longest target in mind, or drop tokens such as `modversions` when the
-  module ships without `__versions`.
+  the longest target in mind: the string must match the target kernel's
+  vermagic byte for byte, `modversions` token included -- dropping `__versions`
+  removes the CRC table, not what the loader compares.
 - `__versions` is neutralized by turning its section header into `SHT_NULL`
   with size 0; nothing else moves, so every offset and relocation stays valid.
 - Everything else stays byte for byte as built: the runtime ABI check

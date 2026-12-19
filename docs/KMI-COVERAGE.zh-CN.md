@@ -157,3 +157,27 @@ Container: vtest (RUNNING)   HW access: GPU   Anland: enabled
 ```
 [ip6t-nat-shim] self-resolved 9/9 symbols
 ```
+
+## 单二进制的构件：`tools/rewrite_ko.py`
+
+加载器逐字节比较 `vermagic`、并校验 `__versions` 里的 CRC，所以为一个 KMI 构建的 `.ko`
+不能原样在另一个 KMI 上加载。`tools/rewrite_ko.py` 负责这两处机械改动：
+
+```sh
+py -3 tools/rewrite_ko.py --print foo.ko
+py -3 tools/rewrite_ko.py --vermagic '<目标 vermagic>' --drop-versions foo.ko -o foo.single.ko
+```
+
+- `vermagic` 是 `.modinfo` 里的 NUL 结尾字符串，原地覆盖。字段长度由构建决定，比原串更长的
+  目标串会被拒绝。`devtmpfs_lkm-android14-6.1.ko` 实测字段 56 字节
+  （`6.1.166-dirty SMP preempt mod_unload modversions aarch64`），5.15 串（80 字节）与
+  5.10 串（57 字节）都放不进去。要按最长的目标串规划构建。
+- 目标串必须与目标内核的 vermagic 逐字节一致，包括 `modversions` 记号：去掉 `__versions`
+  段删掉的是 CRC 表，不是加载器要比较的字符串。
+- `__versions` 的处理是把段头改成 `SHT_NULL`、size 置 0，其余字节一律不动，所以所有偏移和
+  重定位都保持有效。
+- 其余内容与构建产物逐字节相同：目标内核的布局是否真的匹配，仍由运行期 ABI 自校验
+  （`ds_abi` 哨兵 / `ABI-CHECK`）证明。
+- `--locate` 打印 `VERMAGIC_OFFSET` / `VERMAGIC_FIELD`，没有 Python 的安装脚本可以用
+  `dd conv=notrunc` 直接改串（字段有 NUL 填充，短串安全）。
+- `--selftest` 在内存里构造合成 ELF 并检查 14 项不变量，不需要内核。

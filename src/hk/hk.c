@@ -83,6 +83,31 @@ static unsigned long __nocfi hk_resolve_cfi(const char *name)
 	return hk_follow_stub(addr);
 }
 
+/*
+ * One kprobe at init hands us the kernel's own symbol walker, so every later
+ * lookup is a plain call instead of a register/unregister pair:
+ *   unsigned long kallsyms_lookup_name(const char *name)
+ * It does no locking and no sleeping (binary search over the sorted tables),
+ * so it is safe from a probe handler too.
+ */
+typedef unsigned long (*hk_kallsyms_fn)(const char *name);
+
+static hk_kallsyms_fn g_kallsyms;
+static bool g_kallsyms_tried;
+
+static unsigned long __nocfi hk_kallsyms(const char *name)
+{
+	if (!g_kallsyms_tried) {
+		g_kallsyms_tried = true;
+		g_kallsyms = (hk_kallsyms_fn)hk_kprobe_lookup("kallsyms_lookup_name");
+		pr_info("[lkmhook] kallsyms walker %s\n",
+			g_kallsyms ? "ready" : "missing");
+	}
+	if (!g_kallsyms)
+		return 0;
+	return g_kallsyms(name);
+}
+
 __nocfi noinline unsigned long hk_resolve(const char *name)
 {
 	unsigned long addr;
@@ -95,6 +120,9 @@ __nocfi noinline unsigned long hk_resolve(const char *name)
 			return addr;
 	}
 	addr = hk_resolve_cfi(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
+	addr = hk_kallsyms(name);
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;
 	/* last resort: the kernel's own walker through a throw-away kprobe */
@@ -121,6 +149,9 @@ __nocfi noinline unsigned long hk_resolve_data(const char *name)
 		if (addr && hk_ker_addr_ok(addr))
 			return addr;
 	}
+	addr = hk_kallsyms(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
 	addr = hk_kprobe_lookup(name);
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;
