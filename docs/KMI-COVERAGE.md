@@ -168,3 +168,30 @@ inside the container: crw-rw---- root droidspaces-gpu 226, 128 renderD128
 ```
 [ip6t-nat-shim] self-resolved 9/9 symbols
 ```
+
+## Single-binary building block: `tools/rewrite_ko.py`
+
+The loader compares `vermagic` byte for byte and checks `__versions` CRCs, so a
+`.ko` built for one KMI cannot load on another unchanged. `tools/rewrite_ko.py`
+performs the two mechanical edits:
+
+```sh
+py -3 tools/rewrite_ko.py --print foo.ko
+py -3 tools/rewrite_ko.py --vermagic '<target vermagic>' --drop-versions foo.ko -o foo.single.ko
+```
+
+- `vermagic` lives in `.modinfo` as a NUL-terminated string and is overwritten
+  in place. The field length is fixed by the build, so a target string LONGER
+  than the built one is refused. Measured on `devtmpfs_lkm-android14-6.1.ko`:
+  the field holds 56 bytes (`6.1.166-dirty SMP preempt mod_unload modversions aarch64`),
+  while the 5.15 string (`5.15.202-android13-5.15.202_r00-dirty ...`, 80 bytes)
+  and the 5.10 string (`5.10.252-dirty ...`, 57 bytes) do not fit. Build with
+  the longest target in mind, or drop tokens such as `modversions` when the
+  module ships without `__versions`.
+- `__versions` is neutralized by turning its section header into `SHT_NULL`
+  with size 0; nothing else moves, so every offset and relocation stays valid.
+- Everything else stays byte for byte as built: the runtime ABI check
+  (`ds_abi` sentinels / `ABI-CHECK`) is still what proves the target kernel's
+  layout matches.
+- `--selftest` builds a synthetic ELF in memory and checks 12 invariants, no
+  kernel needed.
