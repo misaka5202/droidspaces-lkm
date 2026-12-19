@@ -59,7 +59,7 @@ grep -q 'nshf_status' module/action.sh || die "action.sh 缺少 nshf_status 输�
 grep -q 'mali_nsfix_dryrun' module/service.sh || die "service.sh 缺少干跑开关接线"
 grep -q 'load_mod_retry' module/service.sh || die "service.sh 缺少有界重试 helper"
 
-# 6) droid_lkm_pids：kprobe pre-handler 里不允许出现会睡眠的 kernfs 查找。
+# 6) droid_lkm_cg：kprobe pre-handler 里不允许出现会睡眠的 kernfs 查找。
 #    2026-11-18 的 panic（BUG: scheduling while atomic）就是 kernfs_find_and_get
 #    在原子上下文 down_read 造成的，这条静态检查防止回归。
 #    只匹配代码行：注释里提到这个名字是允许的（解释为什么不能用）。
@@ -214,10 +214,12 @@ printf '%s\n' "$_r" | grep -q 'mv= vk=1' \
 # 9d) 旧 disable_* 文件兼容：ko_switch 无该键时，旧文件存在 -> 跳过；
 #     ko_switch 显式 1 时，旧文件存在 -> 仍加载（ko_switch 优先）
 : > "$_kot/legacy_off"
-printf '%s\n' 'droid_lkm_cpu=1' > "$_kot/switch"
-_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; ko_gate droid_lkm_pids '$_kot/legacy_off' >/dev/null && printf 'P=load ' || printf 'P=skip '; ko_gate droid_lkm_cpu '$_kot/legacy_off' >/dev/null && printf 'C=load' || printf 'C=skip'" 2>&1)
-printf '%s\n' "$_r" | grep -q 'P=skip C=load' \
-    || die "旧开关兼容不对：缺键+旧文件应跳过(P=skip)，显式=1应覆盖旧文件(C=load)（期望 P=skip C=load，得到: $_r）"
+: > "$_kot/switch"
+_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; ko_gate droid_lkm_cg '$_kot/legacy_off' >/dev/null && printf 'A=load' || printf 'A=skip'" 2>&1)
+printf '%s\n' 'droid_lkm_cg=1' > "$_kot/switch"
+_r2=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; ko_gate droid_lkm_cg '$_kot/legacy_off' >/dev/null && printf 'B=load' || printf 'B=skip'" 2>&1)
+[ "$_r" = A=skip ] && [ "$_r2" = B=load ] \
+    || die "旧开关兼容不对：缺键+旧文件应跳过(A=skip)，显式=1应覆盖旧文件(B=load)（得到: $_r $_r2）"
 
 # 9e) 注释与空行被忽略，不影响合法键
 printf '%s\n' '# a comment' '' 'mali_nsfix=0' > "$_kot/switch"

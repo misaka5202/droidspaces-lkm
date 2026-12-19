@@ -1115,7 +1115,11 @@ void ctl_hk_exit(void)
 	hk_exit();
 }
 
+#ifdef DROID_COMPONENT_BUILD
+int droid_pids_component_init(void)
+#else
 static int __init droid_lkm_pids_init(void)
+#endif
 {
 	unsigned long mem_ss_addr;
 	int ret;
@@ -1212,7 +1216,11 @@ static int __init droid_lkm_pids_init(void)
 	return 0;
 }
 
+#ifdef DROID_COMPONENT_BUILD
+void droid_pids_component_exit(void)
+#else
 static void __exit droid_lkm_pids_exit(void)
+#endif
 {
 	struct pids_priv *p;
 	unsigned long idx;
@@ -1256,9 +1264,11 @@ static void __exit droid_lkm_pids_exit(void)
 	pids_info("unloaded\n");
 }
 
+#ifndef DROID_COMPONENT_BUILD
 module_init(droid_lkm_pids_init);
 module_exit(droid_lkm_pids_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("emulated pids controller for a kernel built without CONFIG_CGROUP_PIDS");
 MODULE_AUTHOR("dere3046 (6.12), ported to 6.1 by misaka5202");
+#endif

@@ -46,7 +46,7 @@ case "$major" in
 esac
 
 ui_print "- ${M_COMPONENTS}: lkm4ctr / devtmpfs_lkm / macvlan / ip6table_nat / vkms"
-ui_print "-                droid_lkm_pids / droid_lkm_cpu"
+ui_print "-                droid_lkm_cg (pids + cpu)"
 ui_print "- ${M_LOAD_STAGE}"
 
 # ---------------------------------------------------------------------------
@@ -205,7 +205,7 @@ if [ -n "$INSTALL_KMI" ] && [ -d "$MODPATH/ko" ]; then
     LKM_DIR="$MODPATH/lkm"
     rm -rf "$LKM_DIR"
     mkdir -p "$LKM_DIR"
-    for _m in lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_pids droid_lkm_cpu uart_guard mali_nsfix vkms; do
+    for _m in lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_cg uart_guard mali_nsfix vkms; do
         _src="$MODPATH/ko/$_m-$INSTALL_KMI.ko"
         [ -f "$_src" ] && cp "$_src" "$LKM_DIR/"
     done

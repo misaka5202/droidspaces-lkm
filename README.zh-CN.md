@@ -44,16 +44,15 @@
 | `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` | ✅ |
 | `ip6table_nat.ko` | IPv6 NAT | `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` | ✅ |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） | ⭕ |
-| `droid_lkm_pids.ko` | 仿真 pids 控制器 | `CGROUP_PIDS` | ✅ |
-| `droid_lkm_cpu.ko` | 时间片 CPU 配额 | `CFS_BANDWIDTH` | ✅ |
+| `droid_lkm_cg.ko` | 仿真 pids 控制器 + 时间片 CPU 配额 | `CGROUP_PIDS` / `CFS_BANDWIDTH` | ✅ |
 | `uart_guard.ko` | tty 属性读取保护（kprobe） | 无（防厂商内核 `uart_get_info` 锁崩） | ✅ |
 | `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](src/mali_nsfix/README.zh-CN.md)） | 🔵 |
 
 自动加载标记：✅ 开机加载 · 🔵 仅 Mali 平台开机加载 · ⭕ 默认不加载，
 需在模块目录创建 `enable_vkms` 才装。
 
-**九个里有八个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
-三个补充模块（`droid_lkm_pids` / `droid_lkm_cpu` / `uart_guard`）排在最后，
+**八个里有七个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
+两个补充模块（`droid_lkm_cg` / `uart_guard`）排在最后，
 不会挡住前面五个：它们失败时设备照常开机、照常跑容器，只是少了对应的限额或
 tty 保护。想少加载几个模块，用 WebUI 的**模块**页逐模块开关（写入 `ko_switch`，见
 1.2 节）；或在模块目录放 `disable_pids` / `disable_cpu` /
@@ -131,7 +130,7 @@ WebUI 的**模块**页可以逐个 `.ko` 选择开机是否加载，无需手动
 # 由「模块」页生成；'#' 开头的行与空行会被忽略
 lkm4ctr=1
 vkms=0
-droid_lkm_cpu=0
+droid_lkm_cg=0
 ```
 
 `service.sh` 按以下优先级读取（从高到低）：
@@ -208,8 +207,7 @@ insmod devtmpfs_lkm-<kmi>.ko devtmpfs_probe=2
 insmod ip6table_nat-<kmi>.ko
 insmod macvlan-<kmi>.ko
 insmod vkms-<kmi>.ko
-insmod droid_lkm_pids-<kmi>.ko
-insmod droid_lkm_cpu-<kmi>.ko
+insmod droid_lkm_cg-<kmi>.ko
 ```
 
 `vkms` 只在需要给 Wayland 合成器提供 render node 时才有意义，其他模块不依赖它。
@@ -356,8 +354,7 @@ adb shell su -c 'sh /data/local/tmp/verify-anland6-host.sh'
 这两个模块改为**模拟语义**：
 
 ```sh
-insmod droid_lkm_pids-<kmi>.ko
-insmod droid_lkm_cpu-<kmi>.ko
+insmod droid_lkm_cg-<kmi>.ko
 ```
 
 然后按需要带限制启动容器：
@@ -394,8 +391,8 @@ Droidspaces 的每一项检查现在都通过，包括三项看起来模块补�
 
 | 检查 | 做法 |
 |------|------|
-| `CPU limit support` | `droid_lkm_cpu` 仿真 `cpu.max` + 补注册 `sched_cfs_bandwidth_slice_us` sysctl |
-| `Process limit support` | `droid_lkm_pids` 仿真 pids 控制器，hook `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit`，inline 优先、kprobe 兜底 |
+| `CPU limit support` | `droid_lkm_cg` 仿真 `cpu.max` + 补注册 `sched_cfs_bandwidth_slice_us` sysctl |
+| `Process limit support` | `droid_lkm_cg` 仿真 pids 控制器，hook `cgroup_can_fork`/`cgroup_post_fork`/`cgroup_exit`，inline 优先、kprobe 兜底 |
 | `Sandboxing (user namespaces)` | `lkm4ctr` 通过 `patches/0001-expose-ns-user.patch` 暴露 `/proc/<pid>/ns/user` |
 
 userns 这一项要**三个修复叠加**，少任何一个都只会得到一个"检查全绿但用不了"
@@ -466,10 +463,10 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
   引擎拒绝跨函数边界的窗口、拒绝无法重定位的指令，并且只清除恢复点所在页的
   BTI 守卫属性、卸载时还原。它创建设备节点时，驱动没给 mode 就用 `0600` + root。
 - 模块参数全部是 `0444`，运行期不可写。
-- `droid_lkm_pids` 的 kprobe 处理器在原子上下文执行，绝不能睡眠。v0.1.27 去掉了
+- `droid_lkm_cg` 的 pids 组件 kprobe 处理器在原子上下文执行，绝不能睡眠。v0.1.27 去掉了
   该路径上最后一处睡眠调用（subtree_control 上的 `kernfs_find_and_get`）；memory
   是否启用的判断改为 `spin_lock_irqsave` 保护的原子观测表。旧版本若打出
-  `BUG: scheduling while atomic ... ctl_subtree_pre [droid_lkm_pids]`，升级即可。
+  `BUG: scheduling while atomic ... ctl_subtree_pre [droid_lkm_cg]`，升级即可。
 - `mali_nsfix` 装钩子前会自校验 `struct module` 布局（错位会把无关的
   `find_get_pid` 调用也重定向掉），且运行期不解析任何符号；校验不过直接拒绝加载。
 - WebUI 是纯本地页面：`ksu.exec` 都以 root 执行，但只写 `module/route` 与
@@ -534,7 +531,7 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
 > [!CAUTION]
 > 两条路线互斥，不要同时安装 5.x 与 6.x 的宿主组件。
 
-### 10.4 `BUG: scheduling while atomic` 出现在 `droid_lkm_pids`
+### 10.4 `BUG: scheduling while atomic` 出现在 `droid_lkm_cg`
 
 v0.1.27 已修复（见[第 9 节](#9-安全说明)）。更早的版本在容器启动、systemd 写
 `cgroup.subtree_control` 时可能 panic，升级到 v0.1.27+。
@@ -683,8 +680,7 @@ module/
 |------|------|--------|
 | `lkm4ctr`（`vendor/` + `glue/`） | [cyanmint/lkm4ctr](https://github.com/cyanmint/lkm4ctr) | 见其 `copying.txt`；`vendor/kernel/` 源自 Linux，**GPL-2.0-only** |
 | `devtmpfs_lkm` / `macvlan` / `ip6table_nat` | [ai-luo2006/droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | GPL-2.0 |
-| `droid_lkm_pids` | 同项目的 pids Plan B 移植 | GPL-2.0 |
-| `droid_lkm_cpu` | 原创 | GPL-2.0 |
+| `droid_lkm_cg` | pids 控制器的同项目 Plan B 移植 + 原创的时间片 CPU 配额 | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) —— 内核 hook 库，做了适配 | GPL-2.0 |
 | `uart_guard` | 原创 | GPL-2.0 |
 | `mali_nsfix` | 原创（kprobe ARM Mali DDK，见 `src/mali_nsfix/ORIGIN`） | GPL-2.0 |

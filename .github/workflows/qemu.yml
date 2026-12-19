@@ -217,8 +217,7 @@ jobs:
               devtmpfs_lkm-*)      p=02 ;;
               macvlan-*)           p=03 ;;
               ip6table_nat-*)      p=04 ;;
-              droid_lkm_pids-*)    p=05 ;;
-              droid_lkm_cpu-*)     p=06 ;;
+              droid_lkm_cg-*)    p=05 ;;
               uart_guard-*)        p=07 ;;
               vkms-*)              p=08 ;;
               mali_nsfix-*)        p=09 ;;
@@ -323,7 +322,7 @@ jobs:
           fi
           # 必需：所有 KMI 上都能加载的核心模块。
           # Required: the core modules that load on every KMI.
-          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_pids droid_lkm_cpu; do
+          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_cg; do
             # 内核日志会插进 init 的分行输出里，所以看 RESULT 行及其后两行，
             # 而不是要求 rc=0 ok 与 RESULT 在同一行。
             # Kernel log output interleaves with the init's multi-part line,
@@ -489,8 +488,7 @@ jobs:
               devtmpfs_lkm-*)   p=02 ;;
               macvlan-*)        p=03 ;;
               ip6table_nat-*)   p=04 ;;
-              droid_lkm_pids-*) p=05 ;;
-              droid_lkm_cpu-*)  p=06 ;;
+              droid_lkm_cg-*) p=05 ;;
               uart_guard-*)     p=07 ;;
               vkms-*)           p=08 ;;
               mali_nsfix-*)     p=09 ;;
@@ -570,7 +568,7 @@ jobs:
           fi
           # QEMU_SMOKE_DONE 只说明脚本跑完；核心模块必须真的加载成功。
           # QEMU_SMOKE_DONE only means the script ran; the core modules must load.
-          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_pids droid_lkm_cpu; do
+          for m in lkm4ctr devtmpfs_lkm macvlan droid_lkm_cg; do
             line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-cross-console.log | head -3 | tr -d '\r' \
               | awk 'NR > 1 && /^RESULT/ { exit } { print }')
             echo "$m: $(echo "$line" | head -1)"

@@ -158,7 +158,7 @@ dlog "route:   $ROUTE"
 # ---------------------------------------------------------------------------
 # BEGIN_KO_SWITCH_HELPERS  （scripts/ci_static_check.sh 会抽这一段单独跑真值测试，
 #                           改动下面的函数时不要动这一对标记）
-DSL_KO_NAMES="lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_pids droid_lkm_cpu uart_guard mali_nsfix vkms"
+DSL_KO_NAMES="lkm4ctr devtmpfs_lkm ip6table_nat macvlan droid_lkm_cg uart_guard mali_nsfix vkms"
 DSL_KO_SWITCH=${DSL_KO_SWITCH:-/data/adb/modules/droidspaces_lkm/ko_switch}
 _ko_warned=0
 
@@ -621,11 +621,13 @@ fi
 # cgroup 限流仿真（--cpus / --pids-limit）。
 # 装 kprobe 并在运行时解析符号，最坏表现是加载失败；
 # 放最后，失败不挡前面五个模块。
-# 想临时关掉：ko_switch 里写 droid_lkm_pids=0 / droid_lkm_cpu=0，
-# 或在模块目录放旧开关 disable_pids / disable_cpu（二者等价，ko_switch 优先）。
+# 想临时关掉：ko_switch 里写 droid_lkm_cg=0，
+# 或在模块目录放旧开关 disable_pids / disable_cpu（任一存在即跳过，ko_switch 优先）。
 MODDIR="/data/adb/modules/droidspaces_lkm"
-ko_gate droid_lkm_pids "$MODDIR/disable_pids" && load_mod droid_lkm_pids ""
-ko_gate droid_lkm_cpu   "$MODDIR/disable_cpu" && load_mod droid_lkm_cpu ""
+_legacy_cg=""
+[ -e "$MODDIR/disable_pids" ] && _legacy_cg="$MODDIR/disable_pids"
+[ -e "$MODDIR/disable_cpu" ] && _legacy_cg="$MODDIR/disable_cpu"
+ko_gate droid_lkm_cg "$_legacy_cg" && load_mod droid_lkm_cg ""
 
 # uart_guard：串口 sysfs 属性会去锁一个可能已损坏的 tty_port mutex，
 # 容器里的 udev 扫一遍 /sys/class/tty 就能把宿主打 panic。
@@ -691,7 +693,7 @@ fi
 # 完成的信号。
 
 dlog "--- lsmod ---"
-lsmod 2>/dev/null | grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_pids|droid_lkm_cpu|uart_guard|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
+lsmod 2>/dev/null | grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|uart_guard|mali_nsfix)' | while read -r _l; do dlog "  $_l"; done
 
 dlog "${M_LOG_CAPS}"
 unshare -pf true 2>/dev/null \
@@ -703,12 +705,9 @@ unshare -i true 2>/dev/null \
 grep -q devtmpfs /proc/filesystems 2>/dev/null \
     && dlog "[OK] devtmpfs" \
     || dlog "[--] ${M_CAP_DEVTMPFS_NO}"
-mod_loaded droid_lkm_pids \
-    && dlog "[OK] pids controller emulation" \
-    || dlog "[--] pids controller emulation not loaded"
-mod_loaded droid_lkm_cpu \
-    && dlog "[OK] cpu.max emulation" \
-    || dlog "[--] cpu.max emulation not loaded"
+mod_loaded droid_lkm_cg \
+    && dlog "[OK] pids + cpu.max emulation" \
+    || dlog "[--] pids / cpu.max emulation not loaded"
 
 # /dev/dri/renderD128 的状态。
 #
@@ -744,7 +743,7 @@ snapshot_once() {
         printf -- '-- uptime: %s\n' "$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
         printf -- '-- load  : %s\n' "$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
         printf -- '%s\n' "$M_DOC_MOD"
-        grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_pids|droid_lkm_cpu|uart_guard|mali_nsfix) ' \
+        grep -E '^(lkm4ctr|devtmpfs_lkm|ip6table_nat|macvlan|vkms|droid_lkm_cg|uart_guard|mali_nsfix) ' \
             /proc/modules 2>/dev/null \
             | awk '{printf "   %-14s ref=%-4s size=%s\n", $1, $3, $2}'
         printf -- '%s\n' "$(msg "$M_DOC_R128" "$([ -e /dev/dri/renderD128 ] && msg "$M_DOC_YES" || msg "$M_DOC_NO")")"

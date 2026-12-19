@@ -873,7 +873,11 @@ static void __nocfi cpu_sysctl_register(void)
 	cpu_info("registered sched_cfs_bandwidth_slice_us\n");
 }
 
+#ifdef DROID_COMPONENT_BUILD
+int droid_cpu_component_init(void)
+#else
 static int __init droid_lkm_cpu_init(void)
+#endif
 {
 	unsigned long mem_ss_addr;
 	int ret;
@@ -912,7 +916,11 @@ static int __init droid_lkm_cpu_init(void)
 
 /* 同 cpu_sysctl_register：p_cgroup_rm_cftypes 是解析出来的指针，
  * 间接调用必须绕开 CFI 检查，否则卸载模块时 panic。 */
+#ifdef DROID_COMPONENT_BUILD
+void __nocfi droid_cpu_component_exit(void)
+#else
 static void __exit __nocfi droid_lkm_cpu_exit(void)
+#endif
 {
 	struct cpu_priv *p;
 	unsigned long idx;
@@ -947,9 +955,11 @@ static void __exit __nocfi droid_lkm_cpu_exit(void)
 	cpu_info("unloaded\n");
 }
 
+#ifndef DROID_COMPONENT_BUILD
 module_init(droid_lkm_cpu_init);
 module_exit(droid_lkm_cpu_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("emulated cpu.max for a kernel built without CONFIG_CFS_BANDWIDTH");
 MODULE_AUTHOR("misaka5202");
+#endif

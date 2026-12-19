@@ -297,47 +297,48 @@ for m in devtmpfs net_ip6nat; do
 done
 
 # ---------------------------------------------------------------------------
-# 5) droid_lkm_pids / droid_lkm_cpu —— cgroup limits 仿真
+# 5) droid_lkm_cg —— cgroup limits 仿真（pids + cpu 合并）
 #
-# 这两个模块在运行时解析符号并 kprobe，不依赖编译期 config；但内置的
-# KallRecon 与布局自校验是按 CGROUP_SUBSYS_COUNT 算偏移的，各 KMI 的
-# 控制器数量不同，所以每个 KMI 都要单独编、单独验。
+# 模块在运行时解析符号并 kprobe，不依赖编译期 config；但布局自校验是按
+# CGROUP_SUBSYS_COUNT 算偏移的，各 KMI 的控制器数量不同，所以每个 KMI
+# 都要单独编、单独验。
+#
+# pids 与 cpu 合并成一个模块（MODULE=merged）：一份 hk 引擎、一次装载、
+# 一份 vermagic；两个控制器作为组件各自 init，一个失败只降级另一个。
+# component_blacklist=pids,cpu 可在装载时跳过指定组件。
 # ---------------------------------------------------------------------------
-for m in pids cpu; do
-    SRC="$WS/src/cgrouplimits"
-    [ -f "$SRC/Makefile" ] || continue
-    log "=== droid_lkm_$m @ $KMI ==="
+SRC="$WS/src/cgrouplimits"
+if [ -f "$SRC/Makefile" ]; then
+    log "=== droid_lkm_cg @ $KMI ==="
     find "$SRC" -name '*.o' -delete 2>/dev/null || true
     stage_common "$SRC"
     find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
     find "$SRC" -name '*.ko' -delete 2>/dev/null || true
     find "$SRC" -name '*.mod' -delete 2>/dev/null || true
     rm -f "$SRC"/modules.order "$SRC"/Module.symvers 2>/dev/null || true
-    # Makefile 支持 MODULE=<name> 只编一个目标；两个模块共用一份
-    # KallRecon，同时编会让一条失败连带另一条，CI 逐个出货更稳
-    if make -C "$KDIR" M="$SRC" MODULE="droid_lkm_$m" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-        if [ -f "$SRC/droid_lkm_$m.ko" ]; then
-            cp "$SRC/droid_lkm_$m.ko" "$OUT/droid_lkm_$m-$KMI.ko"
-          # 符号类型自检：防止"函数指针变量被误声明成函数"这类
-          # 符号名对得上、运行时语义全错的问题流出去
-          if ! reloc_audit "$OUT/droid_lkm_$m-$KMI.ko"; then
-              warn "$(printf "$B_DLM_AUDIT" "$m" "$KMI")"
-              rm -f "$OUT/droid_lkm_$m-$KMI.ko"
-              continue
-          fi
-            log "  [OK]"
+    if make -C "$KDIR" M="$SRC" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
+        if [ -f "$SRC/droid_lkm_cg.ko" ]; then
+            cp "$SRC/droid_lkm_cg.ko" "$OUT/droid_lkm_cg-$KMI.ko"
+            # 符号类型自检：防止"函数指针变量被误声明成函数"这类
+            # 符号名对得上、运行时语义全错的问题流出去
+            if ! reloc_audit "$OUT/droid_lkm_cg-$KMI.ko"; then
+                warn "$(printf "$B_DLM_AUDIT" "cg" "$KMI")"
+                rm -f "$OUT/droid_lkm_cg-$KMI.ko"
+            else
+                log "  [OK]"
+            fi
         else
-            warn "$(printf "$B_DLM_NOPROD" "$m" "$KMI")"
+            warn "$(printf "$B_DLM_NOPROD" "cg" "$KMI")"
         fi
     else
-        warn "droid_lkm_$m @ $KMI"
+        warn "droid_lkm_cg @ $KMI"
     fi
     find "$SRC" -name '*.o' -delete 2>/dev/null || true
     find "$SRC" -name '.*.cmd' -delete 2>/dev/null || true
     find "$SRC" -name '*.ko' -delete 2>/dev/null || true
     find "$SRC" -name '*.mod' -delete 2>/dev/null || true
     rm -f "$SRC"/modules.order "$SRC"/Module.symvers 2>/dev/null || true
-done
+fi
 
 # ---------------------------------------------------------------------------
 # uart_guard —— 阻止读坏掉的 tty_port 把内核打挂
@@ -486,7 +487,7 @@ strip_products
 #       来自 vendored overlayfs 与 diag 路径。实测 Meizu 21 Pro /
 #       Flyme 12.7 / 6.1.25-android14-11（issue #2）。
 #   path_put / kern_path
-#       droid_lkm_cpu 的路径解析用。
+#       cgroup 限流的路径解析用。
 #   ip_check_defrag / __netif_rx / ndo_dflt_fdb_dump
 #       macvlan 从内核树源码编出来时引用的 IPv4/netdev 符号。
 #       注意 __netif_rx 在 5.18 之后已从主线移除 —— 出现它说明
@@ -495,7 +496,7 @@ strip_products
 #       mqueue / diagfs 用。6.12 厂商内核裁掉（issue #3 / #4）。
 #       -> 三层清单都列 + 同名转发函数
 #   cgroup_add_dfl_cftypes
-#       droid_lkm_cpu / droid_lkm_pids 用。原来直接调用，6.12 上未导出
+#       合并后的 droid_lkm_cg（pids / cpu 组件）用。原来直接调用，6.12 上未导出
 #       （issue #3 / #4）-> 改走 cpu_ksym() / kallrecon_klp()
 #   __dev_forward_skb / dev_forward_skb / dev_mc_add_excl / dev_uc_add_excl
 #   eth_header_cache / eth_header_cache_update
@@ -604,7 +605,7 @@ fi
   # 所以这里明确点名缺失项并返回非 0：宁可这一格红，也不要发出残缺的包。
   # ---------------------------------------------------------------------
   missing=""
-  for want in lkm4ctr devtmpfs_lkm ip6table_nat macvlan vkms droid_lkm_pids droid_lkm_cpu uart_guard; do
+  for want in lkm4ctr devtmpfs_lkm ip6table_nat macvlan vkms droid_lkm_cg uart_guard; do
       [ -f "$OUT/$want-$KMI.ko" ] || missing="$missing $want"
   done
   if [ -n "$missing" ]; then
