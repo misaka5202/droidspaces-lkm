@@ -198,3 +198,9 @@ py -3 tools/rewrite_ko.py --vermagic '<target vermagic>' --drop-versions foo.ko 
   NUL padded, so a shorter string is safe).
 - `--selftest` builds a synthetic ELF in memory and checks 14 invariants, no
   kernel needed.
+Verified in QEMU with `qemu.yml` input `drop_versions=1` (every module's
+`__versions` neutralized before loading, vermagic untouched): all required
+modules load on android14-6.1 (run 50481943806), android13-5.15
+(50481948973) and android12-5.10 (50481954713), with the kprobe and ABI
+gates still passing. So shipping without `__versions` is viable; the
+vermagic is the remaining loader check.
