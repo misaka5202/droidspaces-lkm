@@ -86,6 +86,7 @@ unsigned long hk_kprobe_lookup(const char *name)
 {
 	struct kprobe kp;
 	unsigned long addr = 0;
+	int ret;
 
 	if (!name || !*name || g_lookup_busy)
 		return 0;
@@ -94,10 +95,16 @@ unsigned long hk_kprobe_lookup(const char *name)
 	g_lookup_busy = true;
 	memset(&kp, 0, sizeof(kp));
 	kp.symbol_name = name;
-	if (!call_register_kprobe(&kp)) {
-		addr = (unsigned long)kp.addr;
+	ret = call_register_kprobe(&kp);
+	/*
+	 * kp.addr is set by kprobe_addr() before any address gate runs, so a
+	 * refused registration still leaves the resolved address behind - that
+	 * is how a data symbol (not kernel text) is resolved here. The probe is
+	 * only a lookup vehicle; unregister it when it was actually placed.
+	 */
+	addr = (unsigned long)kp.addr;
+	if (!ret)
 		call_unregister_kprobe(&kp);
-	}
 	g_lookup_busy = false;
 	return addr;
 }

@@ -104,6 +104,29 @@ __nocfi noinline unsigned long hk_resolve(const char *name)
 	return 0;
 }
 
+/*
+ * Data symbols (cgroup_subsys, init_task, ...) must not go through
+ * hk_follow_stub: it decodes instructions at the address, and the first word
+ * of a data object can decode as a bare branch, which would return a bogus
+ * address. The kprobe lookup returns the table address unchanged.
+ */
+__nocfi noinline unsigned long hk_resolve_data(const char *name)
+{
+	unsigned long addr;
+
+	if (!name)
+		return 0;
+	if (g_cfg.resolve && !g_exiting) {
+		addr = g_cfg.resolve(name);
+		if (addr && hk_ker_addr_ok(addr))
+			return addr;
+	}
+	addr = hk_kprobe_lookup(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
+	return 0;
+}
+
 int hk_init(const struct hk_cfg *cfg)
 {
 	/*

@@ -27,6 +27,11 @@ static inline bool hk_ker_addr_ok(unsigned long v)
 int hk_init(const struct hk_cfg *cfg);
 void hk_exit(void);
 unsigned long hk_resolve(const char *name);
+/*
+ * same lookup for a data symbol: never follows a stub, because the first
+ * instructions at a data address are data and can decode as a bare branch
+ */
+unsigned long hk_resolve_data(const char *name);
 
 /*
  * the consumers run their own exit, the library only counts the failures it was

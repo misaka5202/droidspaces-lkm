@@ -194,6 +194,14 @@ static int __init probe_coverage_init(void)
 	pr_info("KPROBE summary total=%d usable=%d blacklisted=%d inline=%d\n",
 		total, usable, blacklisted, inline_only);
 
+	/*
+	 * Data symbols: the stub-following resolver must not be used for them,
+	 * hk_resolve_data asks the kprobe lookup directly.
+	 */
+	pr_info("KPROBE-DATA init_task=%lx cgroup_subsys=%lx\n",
+		hk_resolve_data("init_task"),
+		hk_resolve_data("cgroup_subsys"));
+
 	poc_run();
 	return 0;
 }

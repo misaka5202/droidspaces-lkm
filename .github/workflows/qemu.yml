@@ -287,6 +287,11 @@ jobs:
             echo "::error::探针没有产出覆盖数据 / the probe produced no coverage data"
             exit 1
           fi
+          # hk_resolve_data must resolve data symbols on every KMI
+          if ! grep -qE 'KPROBE-DATA init_task=[1-9a-f][0-9a-f]+ cgroup_subsys=[1-9a-f][0-9a-f]+' kprobe-coverage.txt; then
+            echo "::error::hk_resolve_data 没有解析出数据符号 / hk_resolve_data resolved no data symbol"
+            exit 1
+          fi
 
       - name: Upload console log
         if: always()
