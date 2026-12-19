@@ -262,6 +262,7 @@ int hk_redir_install(struct hk_redir *r, const char *sym, const char *repl_sym,
 		r->addr = r->u.text.addr;
 		r->orig = r->u.text.orig;
 		r->live = true;
+		pr_info("[lkmhook] %s via inline\n", sym);
 		return 0;
 #endif
 	}
@@ -277,6 +278,7 @@ int hk_redir_install(struct hk_redir *r, const char *sym, const char *repl_sym,
 	if (ret)
 		return ret;
 	r->name = sym;
+	pr_info("[lkmhook] %s via kprobe%s\n", sym, pin ? " (pinned)" : "");
 	return 0;
 }
 
