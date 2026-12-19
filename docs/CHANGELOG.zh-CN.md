@@ -44,6 +44,8 @@
 
 - `prebuilt/devtmpfs_lkm.ko`：最后一份签入的 `.ko`，现在所有模块都由构建产生。
 - `uart_guard` 独立模块：现在是 `droid_lkm_cg` 的一个组件。
+- WebUI 的显示路线页与页签：路线仍可在安装时（音量键）、`module/route`
+  或 `action.sh route` 里选择。
 
 ## v0.1.30
 

@@ -273,7 +273,7 @@ droidspaces check                          # "All required features found!"
 # display route + display-chain state
 cat /data/adb/modules/droidspaces_lkm/route            # auto | anland6 | desktop5
 sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # one-screen state
-# or open the module WebUI in KernelSU: Home / Route / Modules / Diagnostics / About
+# or open the module WebUI in KernelSU: Home / Modules / Diagnostics / About
 ```
 
 ---
@@ -328,8 +328,8 @@ How to change it:
   value and press Apply; takes effect after reboot.
 - **CLI**: `action.sh route auto|anland6|desktop5`.
 
-The WebUI (`webroot/`, Material You style with a five-tab bottom bar: Home /
-Route / Modules / Diagnostics / About; MD3 and MIUIx themes, 19 locales) lets you
+The WebUI (`webroot/`, Material You style with a four-tab bottom bar: Home /
+Modules / Diagnostics / About; MD3 and MIUIx themes, 19 locales) lets you
 change the route any time. Home shows loaded modules, Route picks the display
 path, Modules toggles which `.ko` load at boot (see
 [section 1.2](#12-per-module-load-switches-ko_switch)), Diagnostics prints route,
@@ -761,7 +761,7 @@ module/
 ├── i18n.sh            install/action/service strings
 ├── kmi.sh             one KMI detection routine, shared by customize.sh and service.sh
 ├── ko.sh              vermagic read + in-place rewrite, shared by customize.sh and service.sh
-├── webroot/           KernelSU WebUI (Home / Route / Modules / Diagnostics / About)
+├── webroot/           KernelSU WebUI (Home / Modules / Diagnostics / About)
 └── ko/                per-KMI .ko + symcheck-*.txt
 ```
 
