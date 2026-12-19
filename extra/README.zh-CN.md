@@ -20,7 +20,7 @@
 
 | 手段 | 使用者 | 说明 |
 |---|---|---|
-| `KallRecon`（`kr/`）按名查询 kallsyms 表 | `devtmpfs`、`cgrouplimits` | 适用于存在但缺少 `EXPORT_SYMBOL` 的符号。`devtmpfs_lkm` 需要 18 个此类符号。 |
+| `hk` 引擎（`hk/`）运行时解析：先遍历 kallsyms，再一次性 kprobe | `devtmpfs`、`cgrouplimits` | 适用于存在但缺少 `EXPORT_SYMBOL` 的符号。函数用 `hk_resolve()`（会跟 CFI 跳板），数据对象用 `hk_resolve_data()`（不跟）。 |
 | 通过模块参数传入加载时从 `/proc/kallsyms` 读出的地址 | `net_ip6nat` | KASLR 使地址每次开机变化，无法固化。涉及 9 个函数。 |
 | 定义同名转发函数，内部跳转到运行时解析的地址 | `lkm4ctr`（上游补丁 `0009`） | 使所有调用方——包括内核头文件内联展开产生的调用——都链接到本地定义，从而不产生静态导入。 |
 | 构建期源码改写 | `macvlan` | `scripts/patch_macvlan.py` 移除三个语义上可替换的符号依赖。 |

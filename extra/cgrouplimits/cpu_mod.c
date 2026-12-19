@@ -50,7 +50,6 @@
 #include <linux/file.h>
 #include <linux/vmalloc.h>
 
-#include "kallrecon/core.h"
 #include "common.h"
 
 #define TAG "droid_lkm_cpu"
@@ -329,11 +328,10 @@ static int (*p_kern_path)(const char *name, unsigned int flags,
 static void (*p_path_put)(const struct path *path);
 
 /*
- * 解析一个内核符号，带两道保护。思路借自 _patchHarmony 的 ds_compat_sym()：
+ * 解析一个内核符号，带两道保护：
  *
- *   1. kallrecon_klp() 是内核自己的 kallsyms_lookup_name。有些内核会从它那里
- *      隐藏地址，这时回退到 kallsyms_name_to_addr()（KallRecon 自己的遍历，
- *      直接读 kallsyms 表，不经过内核函数）。
+ *   1. hk_resolve 走函数路径（消费者回调 → kallsyms 遍历 → kprobe），
+ *      hk_resolve_data 走数据路径（不跟跳板，数据对象首字可能像跳转指令）。
  *
  *   2. 解析结果如果落在本模块的地址范围内，说明拿到的是我们自己的同名 shim，
  *      不是内核函数。这种指针一旦调用就是自己调自己，必须当成"解析失败"。
@@ -342,12 +340,11 @@ static void (*p_path_put)(const struct path *path);
  */
 static void *cpu_ksym(const char *name)
 {
-	unsigned long addr = 0;
+	unsigned long addr;
 
-	if (kallrecon_klp_fn)
-		addr = kallrecon_klp_call(name);
+	addr = hk_resolve(name);
 	if (!addr)
-		addr = kallsyms_name_to_addr(name);
+		addr = hk_resolve_data(name);
 	if (addr && within_module(addr, THIS_MODULE))
 		return NULL;
 	return (void *)addr;
@@ -880,13 +877,7 @@ static int __init droid_lkm_cpu_init(void)
 	unsigned long mem_ss_addr;
 	int ret;
 
-	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp_fn) {
-		cpu_err("kallsyms recovery failed\n");
-		return -ENODATA;
-	}
-
-	mem_ss_addr = (unsigned long)cpu_ksym("memory_cgrp_subsys");
+	mem_ss_addr = hk_resolve_data("memory_cgrp_subsys");
 	if (!mem_ss_addr) {
 		cpu_err("memory_cgrp_subsys not found\n");
 		return -ENODEV;

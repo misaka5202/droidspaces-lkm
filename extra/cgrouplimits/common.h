@@ -99,13 +99,12 @@ bool ctl_is_kptr(unsigned long v);
  * （或干脆没编 CONFIG_KPROBES），insmod 直接 Unknown symbol，整个
  * droid_lkm_pids / droid_lkm_cpu 装不上 —— 连带文件层、显示层一起没了。
  *
- * 现在这 four 个改成经 KallRecon 运行时解析的函数指针：
+ * 现在这 four 个改成经 hk 引擎运行时解析的函数指针：
  *   - 解析不到时 ctl_probe_register 返回 -ENOSYS，调用方按既有 best-effort
  *     语义跳过该探针，模块照常加载，只是限额/显示功能降级；
  *   - 不再产生对内核 kprobe 符号的静态依赖，模块能在无 kprobe 的内核上加载。
  *
- * 首次使用时懒解析（与 ZR_SYM / ctl_anchors_resolve 同一模式），
- * 必须在 find_kallsyms_base() 之后调用。
+ * 首次使用时懒解析（与 ZR_SYM / ctl_anchors_resolve 同一模式）。
  */
 int ctl_probe_register(struct kprobe *p);
 void ctl_probe_unregister(struct kprobe *p);

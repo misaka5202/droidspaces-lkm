@@ -42,7 +42,6 @@
 #include <linux/smp.h>
 #include <linux/spinlock.h>
 
-#include "kallrecon/core.h"
 #include "hk/hk.h"
 #include "hk/hk_inline.h"
 #include "common.h"
@@ -1090,17 +1089,14 @@ module_param_named(route, ctl_route, uint, 0444);
 MODULE_PARM_DESC(ctl_route,
 		 "0 auto (inline 优先, kprobe 兜底), 1 inline only, 2 kprobe only");
 
-static unsigned long __nocfi ctl_hk_resolve_cb(const char *name)
-{
-	if (!kallrecon_klp_fn)
-		return 0;
-	return kallrecon_klp_call(name);
-}
-
 int ctl_hk_init(void)
 {
+	/*
+	 * resolve = NULL：hk 自己的 kallsyms 遍历 + 一次性 kprobe 足够，
+	 * 不再挂消费者回调（那是 KallRecon 时代的入口）。
+	 */
 	static const struct hk_cfg cfg = {
-		.resolve = ctl_hk_resolve_cb,
+		.resolve = NULL,
 		.write = NULL,
 	};
 	int ret;
@@ -1124,19 +1120,12 @@ static int __init droid_lkm_pids_init(void)
 	unsigned long mem_ss_addr;
 	int ret;
 
-	/* KallRecon 初始化 */
-	find_kallsyms_base();
-	if (!klnum_val || !kallrecon_klp_fn) {
-		pids_err("kallsyms recovery failed\n");
-		return -ENODATA;
-	}
-
 	/* hk 引擎：给 can_fork 提供 inline 路由。失败不致命 —— 路由会退回
 	 * kprobe，限额功能照旧（只是每次 fork 多陷一次异常）。 */
 	ctl_hk_init();
 
 	/* memory 控制器：pids.max 挂在它上面 */
-	mem_ss_addr = kallrecon_klp_call("memory_cgrp_subsys");
+	mem_ss_addr = hk_resolve_data("memory_cgrp_subsys");
 	if (!mem_ss_addr) {
 		pids_err("memory_cgrp_subsys not found\n");
 		return -ENODEV;
@@ -1147,8 +1136,8 @@ static int __init droid_lkm_pids_init(void)
 	 * 5.10 里 cgroup_rm_cftypes 存在但没导出（6.1 才加 EXPORT_SYMBOL_GPL）。
 	 * 解析不到就不安装 cftype，见声明处的注释。
 	 */
-	p_cgroup_rm_cftypes = (void *)kallrecon_klp_call("cgroup_rm_cftypes");
-	p_cgroup_add_dfl_cftypes = (void *)kallrecon_klp_call("cgroup_add_dfl_cftypes");
+	p_cgroup_rm_cftypes = (void *)hk_resolve("cgroup_rm_cftypes");
+	p_cgroup_add_dfl_cftypes = (void *)hk_resolve("cgroup_add_dfl_cftypes");
 
 	ctl_layout_init();
 

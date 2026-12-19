@@ -16,24 +16,6 @@
 
 #include "common.h"
 
-/*
- * KallRecon 的解析入口。
- *
- * 注意类型：kallrecon_klp 是一个**函数指针变量**（kallrecon/core.h 里
- * `extern unsigned long (*kallrecon_klp)(const char *name);`），
- * 不是函数。
- *
- * 这里一开始写成了 `extern unsigned long kallrecon_klp(const char *)`
- * ——符号名相同所以链接得过，但运行时实际是跳到「存放指针的那个数据
- * 变量的地址」去执行，等于执行随机指令，写坏内核内存，然后在完全无关
- * 的路径上崩（实测崩在 _regulator_disable+0x68）。
- *
- * 而且它在 kr 初始化完成前是 NULL，必须判空。
- */
-extern unsigned long (*kallrecon_klp_fn)(const char *name);
-/* __nocfi wrapper around the resolved kallsyms_lookup_name, see kallrecon/core.h */
-unsigned long kallrecon_klp_call(const char *name);
-
 bool __nocfi ctl_read_ptr(unsigned long addr, unsigned long *out)
 {
 	if (!addr || !out)
@@ -67,11 +49,6 @@ static void ctl_probe_resolve(void)
 	if (ctl_probe_tried)
 		return;
 	ctl_probe_tried = true;
-	if (!kallrecon_klp_fn) {
-		/* kr 还没就绪（find_kallsyms_base 未调用或失败）。留 NULL，
-		 * 调用方拿到 -ENOSYS 后跳过探针。 */
-		return;
-	}
 
 	/*
 	 * 函数地址走 hk_resolve：它自带三条解析路径（消费者回调 →

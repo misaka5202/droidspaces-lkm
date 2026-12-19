@@ -21,7 +21,7 @@ on the kernel's configuration.
 
 | Technique | Used by | Notes |
 |---|---|---|
-| `KallRecon` (`kr/`) name lookup into the kallsyms table | `devtmpfs`, `cgrouplimits` | Works for symbols that exist but lack `EXPORT_SYMBOL`. `devtmpfs_lkm` needs 18 such symbols. |
+| `hk` engine (`hk/`) runtime resolution: kallsyms walk, then a one-shot kprobe | `devtmpfs`, `cgrouplimits` | Works for symbols that exist but lack `EXPORT_SYMBOL`. `hk_resolve()` follows CFI stubs for functions; `hk_resolve_data()` does not, for data objects. |
 | Module parameters carrying addresses read from `/proc/kallsyms` at load time | `net_ip6nat` | KASLR changes addresses every boot, so they cannot be baked in. 9 functions. |
 | Definition of same-named forwarding functions that call a runtime-resolved address | `lkm4ctr` (upstream patch `0009`) | Lets every caller — including inline expansions from kernel headers — link to the local definition, so no static import is produced. |
 | Source rewriting at build time | `macvlan` | `scripts/patch_macvlan.py` removes three symbol dependencies whose semantics permit substitution. |
