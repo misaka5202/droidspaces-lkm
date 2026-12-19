@@ -482,6 +482,8 @@ void hk_exit_block(void)
 		hk_inline_exit();
 		hk_ptr_exit();
 		hk_kretprobe_exit();
+		hk_kprobe_exit();
+		hk_sighook_exit();
 	}
 	pr_info("[lkmhook] exit clean\n");
 	g_exiting = false;

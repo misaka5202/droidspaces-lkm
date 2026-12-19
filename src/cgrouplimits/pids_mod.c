@@ -1121,6 +1121,8 @@ int ctl_hk_init(void)
 void ctl_hk_exit(void)
 {
 	hk_exit();
+	/* 钩子没能收回时挡在 rmmod 前，绝不带着活跃跳板卸载 */
+	hk_exit_block();
 }
 
 #ifdef DROID_COMPONENT_BUILD
