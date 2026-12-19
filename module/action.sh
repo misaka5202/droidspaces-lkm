@@ -97,6 +97,17 @@ for _kn in lkm4ctr droidspaces_core mali_nsfix vkms; do
     _ld=no; grep -q "^${_kn} " /proc/modules 2>/dev/null && _ld=yes
     echo "  ko_mod ${_kn} switch=${_kv} loaded=${_ld}"
 done
+# droidspaces_core 的组件级黑名单：同样一行一个，语言无关。
+# 组件名与 src/core/core_main.c 的组件表一致；文件缺失 = 全部启用。
+echo "=== ${M_SEC_COMPONENTS} ==="
+_bl=$(cat /sys/module/droidspaces_core/parameters/component_blacklist 2>/dev/null)
+for _cn in pids cpu uart_guard devtmpfs ip6nat macvlan; do
+    case ",${_bl}," in
+        *",${_cn},"*) _cst=yes ;;
+        *)             _cst=no ;;
+    esac
+    echo "  ko_comp ${_cn} blacklisted=${_cst}"
+done
 echo
 
 echo "=== ${M_SEC_EXPORT} ==="
