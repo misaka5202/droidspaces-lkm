@@ -35,7 +35,7 @@
  * 在运行时把栈/堆写穿。
  */
 #define HK_TRAMP_STAGE_WORDS 64
-static_assert(6 + HK_INLINE_ENTRY_MAX * 8 + 6 <= HK_TRAMP_STAGE_WORDS,
+static_assert(7 + HK_INLINE_ENTRY_MAX * 8 + 6 <= HK_TRAMP_STAGE_WORDS,
 	      "tramp staging buffer cannot hold the window plus the stub");
 #define HK_INS_LDR_X17 0x58000051
 #define HK_INS_LDR_X17_P12 0x58000071
@@ -162,12 +162,12 @@ static __nocfi long hk_sext(u64 v, int bits)
 	return (long)v;
 }
 
-static __nocfi u32 hk_enc_movz(u32 rd, u32 imm, u32 hw)
+static __nocfi __maybe_unused u32 hk_enc_movz(u32 rd, u32 imm, u32 hw)
 {
 	return 0xD2800000 | (hw << 21) | ((imm & 0xFFFF) << 5) | rd;
 }
 
-static __nocfi u32 hk_enc_movk(u32 rd, u32 imm, u32 hw)
+static __nocfi __maybe_unused u32 hk_enc_movk(u32 rd, u32 imm, u32 hw)
 {
 	return 0xF2800000 | (hw << 21) | ((imm & 0xFFFF) << 5) | rd;
 }
@@ -332,7 +332,7 @@ static __nocfi int hk_relo_stub(struct hk_relo_ctx *c, u64 addr, bool wrap)
 	return 0;
 }
 
-static __nocfi int hk_relo_abs_jump(struct hk_relo_ctx *c, u64 target)
+static __nocfi __maybe_unused int hk_relo_abs_jump(struct hk_relo_ctx *c, u64 target)
 {
 	c->dst[c->count++] = HK_INS_LDR_X17;
 	c->dst[c->count++] = HK_INS_RET_X17;
@@ -603,10 +603,121 @@ typedef void *(*hk_vmalloc_node_range_fn)(unsigned long size,
 					  int node,
 					  const void *caller);
 
-static __nocfi noinline void *hk_exec_alloc(unsigned long size)
+/*
+ * [B-RANGE] 优先把 trampoline 分配到"目标附近"。
+ *
+ * arm64 的 4 字节 b 只能跳 ±128MB。模块区和内核镜像之间在 VA_BITS=39 的
+ * 机器上能隔出几十 GB（本机实测 ~95GB），所以从 VMALLOC 区间随机分配出来
+ * 的 trampoline 几乎必然够不到，只能退回 20 字节的绝对跳转桩 —— 那个桩要求
+ * 函数入口能容纳 5 条指令，像 __arm64_sys_msgget 这种 bti+mov+mov+b 的包装
+ * 就装不下。
+ *
+ * 内核镜像周围是 vmalloc 空洞（KIMAGE_VADDR 就在 VMALLOC 区间起点附近，镜像
+ * 被 KASLR 往上挪，下面的空间没人用）。把 trampoline 放在 [目标 - 120MB,
+ * 目标 - 4MB] 里，b 就够得着，改写窗口缩到 1 条指令，任何函数都能 inline。
+ *
+ * 分配失败（空洞不够）就退回原来的 VMALLOC 区间分配。
+ */
+#define HK_NEAR_MASK	0x7ffffffUL	/* b 的量程 ±128MB */
+#define HK_NEAR_SLACK	SZ_16M		/* 保守留 16MB 余量，实际只用 ±112MB */
+
+/* 距离是否在 b 的量程内（有符号比较） */
+static bool hk_branch_reachable(unsigned long from, unsigned long to)
+{
+	long d = (long)to - (long)from;
+
+	return d > -(long)(HK_NEAR_MASK - HK_NEAR_SLACK) &&
+	       d <  (long)(HK_NEAR_MASK - HK_NEAR_SLACK);
+}
+
+/*
+ * [安全] 内核镜像的虚拟地址范围。
+ *
+ * vmalloc 的 vmap 树只跟踪"由 vmap 分配的"区域，内核镜像那些静态映射它
+ * 并不知道。所以把搜索窗口交给 __vmalloc_node_range 之前必须先夹住，否则
+ * 分配器会把镜像所在的地址当成空闲直接分出去 —— 我们的 trampoline 就会
+ * 覆盖正在执行的内核代码。
+ */
+static bool hk_image_bounds(unsigned long *img_start, unsigned long *img_end)
+{
+	static unsigned long cached_start, cached_end;
+	static bool cached;
+
+	if (!cached) {
+		unsigned long s = hk_resolve("_text");
+		unsigned long e = hk_resolve("_end");
+
+		if (!s)
+			s = hk_resolve("_stext");
+		if (!e)
+			e = hk_resolve("__bss_stop");
+		if (!s || !e || e <= s || !hk_ker_addr_ok(s) || !hk_ker_addr_ok(e))
+			return false;
+		cached_start = s;
+		cached_end = e;
+		cached = true;
+	}
+	*img_start = cached_start;
+	*img_end = cached_end;
+	return true;
+}
+
+/*
+ * [B-RANGE] 直接在目标附近找可执行内存。
+ * 候选窗口由近到远、上下两个方向都试；拿到且够得着才收。
+ */
+static __nocfi noinline void *hk_exec_alloc_near(hk_vmalloc_node_range_fn fn,
+						 unsigned long near,
+						 unsigned long size)
+{
+	static const unsigned long edges[] = {
+		SZ_4M, SZ_16M, SZ_64M, HK_NEAR_MASK - HK_NEAR_SLACK,
+	};
+	unsigned long img_s = 0, img_e = 0;
+	int i;
+
+	for (i = 0; i < (int)ARRAY_SIZE(edges); i++) {
+		unsigned long span = edges[i];
+		int dir;
+
+		for (dir = 0; dir < 2; dir++) {
+			unsigned long lo, hi;
+			void *mem;
+
+			if (dir == 0) {
+				lo = near - span;
+				hi = near - SZ_4K;
+				/* 别碰镜像：窗口上界压到镜像起点 */
+				if (hk_image_bounds(&img_s, &img_e) && hi > img_s)
+					hi = img_s;
+			} else {
+				lo = near + SZ_4K;
+				hi = near + span;
+				/* 别碰镜像：窗口下界抬到镜像终点 */
+				if (hk_image_bounds(&img_s, &img_e) && lo < img_e)
+					lo = img_e;
+			}
+			if (lo >= hi)
+				continue;
+			mem = fn(size, 1, lo, hi,
+				 GFP_KERNEL | __GFP_NOWARN, PAGE_KERNEL_EXEC,
+				 VM_FLUSH_RESET_PERMS, NUMA_NO_NODE,
+				 __builtin_return_address(0));
+			if (mem) {
+				if (hk_branch_reachable(near, (unsigned long)mem))
+					return mem;
+				vfree(mem);
+			}
+		}
+	}
+	return NULL;
+}
+
+static __nocfi noinline void *hk_exec_alloc(unsigned long near, unsigned long size)
 {
 	hk_vmalloc_node_range_fn fn;
 	const char *name = "__vmalloc_node_range";
+	void *mem;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 	name = "__vmalloc_node_range_noprof";
@@ -614,6 +725,13 @@ static __nocfi noinline void *hk_exec_alloc(unsigned long size)
 	fn = (hk_vmalloc_node_range_fn)hk_resolve(name);
 	if (!fn || !hk_ker_addr_ok((unsigned long)fn))
 		return NULL;
+
+	if (near) {
+		mem = hk_exec_alloc_near(fn, near, size);
+		if (mem)
+			return mem;
+	}
+
 	return fn(size, 1, VMALLOC_START, VMALLOC_END,
 		  GFP_KERNEL | __GFP_NOWARN, PAGE_KERNEL_EXEC,
 		  VM_FLUSH_RESET_PERMS, NUMA_NO_NODE,
@@ -894,15 +1012,17 @@ static void hk_bti_guard_restore(struct hk_inline *h)
 }
 
 static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
-				   const char *wrapper_sym, unsigned long addr)
+				   unsigned long wrapper, unsigned long addr,
+			   bool pre)
 {
 	struct hk_relo_ctx ctx;
 	u32 *tramp;
 	u32 detour[HK_INLINE_ENTRY_MAX];
-	unsigned long wrapper;
 	unsigned long mem;
 	u32 saved[HK_INLINE_ENTRY_MAX];
+	u32 kcfi_hash;
 	u32 i;
+	bool near_ok;
 	int ret;
 
 	memset(h, 0, sizeof(*h));
@@ -910,12 +1030,28 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	if (!tramp)
 		return -ENOMEM;
 
-	wrapper = hk_resolve(wrapper_sym);
 	if (!wrapper || !hk_ker_addr_ok(wrapper)) {
-		pr_warn("[lkmhook] inline resolve %s failed\n", wrapper_sym);
-		ret = -ENODATA;
+		pr_warn("[lkmhook] inline %s has no usable wrapper\n", sym);
+		return -EINVAL;
+	}
+
+	mem = (unsigned long)hk_exec_alloc(addr, HK_TRAMP_SIZE);
+	if (!mem) {
+		pr_warn("[lkmhook] inline exec alloc %s failed\n", sym);
+		ret = -ENOMEM;
 		goto err_free;
 	}
+	h->mem = (void *)mem;
+	h->mem_size = HK_TRAMP_SIZE;
+	h->addr = addr;
+	h->name = sym;
+
+	/*
+	 * [B-RANGE] trampoline 落在 b 的量程内就只改写 1 条指令（4 字节 b），
+	 * 否则退回 5 条指令窗口 + 20 字节绝对跳转桩。
+	 */
+	near_ok = hk_branch_reachable(addr, mem);
+	h->window = near_ok ? 4 : HK_INLINE_PATCH_LEN;
 
 	/*
 	 * the window is read once through the nofault helper and every later step
@@ -923,7 +1059,7 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	 * install after this point and the relocation must not read the patched
 	 * text again
 	 */
-	for (i = 0; i < HK_INLINE_ENTRY_MAX; i++) {
+	for (i = 0; i < h->window / 4; i++) {
 		ret = hk_fetch_insn(addr + i * 4, &saved[i]);
 		if (ret) {
 			pr_warn("[lkmhook] inline %s entry is not readable\n",
@@ -936,40 +1072,52 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 		h->saved[i * 4 + 2] = (saved[i] >> 16) & 0xFF;
 		h->saved[i * 4 + 3] = (saved[i] >> 24) & 0xFF;
 	}
-	ret = hk_inline_short(saved, HK_INLINE_ENTRY_MAX);
+	ret = hk_inline_short(saved, h->window / 4);
 	if (ret) {
 		pr_warn("[lkmhook] inline %s is shorter than the window, breakpoint route\n",
 			sym);
 		goto err_free;
 	}
 
-	mem = (unsigned long)hk_exec_alloc(HK_TRAMP_SIZE);
-	if (!mem) {
-		pr_warn("[lkmhook] inline exec alloc %s failed\n", sym);
-		ret = -ENOMEM;
+
+	/* 原函数入口前 4 字节就是它的 KCFI 类型哈希，读不到就不能安全 inline */
+	ret = hk_fetch_insn(addr - 4, &kcfi_hash);
+	if (ret) {
+		pr_warn("[lkmhook] inline %s: cannot read the KCFI hash\n", sym);
+		ret = -EFAULT;
 		goto err_free;
 	}
-	h->mem = (void *)mem;
-	h->mem_size = HK_TRAMP_SIZE;
-	h->addr = addr;
-	h->window = HK_INLINE_PATCH_LEN;
-	h->name = sym;
 
 	tramp[0] = HK_INS_BTI_JC;
 	tramp[1] = HK_INS_LDR_X17;
 	tramp[2] = HK_INS_RET_X17;
 	tramp[3] = wrapper & 0xFFFFFFFF;
 	tramp[4] = wrapper >> 32;
-	tramp[5] = HK_INS_BTI_JC;
+	/*
+	 * [KCFI] orig 前面这 4 字节必须是"真实函数入口前 4 字节"的拷贝。
+	 *
+	 * KCFI 在间接调用前会读 *(u32 *)(target - 4) 作为类型哈希，和调用点
+	 * 期望的值比较，不等就 brk #0x228。kprobe 后端里 orig 就是真实函数，
+	 * 哈希天然存在；inline 后 orig 指向我们分配的 trampoline，那里原本
+	 * 没有任何哈希 → 第一次经 original 调用原函数就会 CFI 陷阱。
+	 *
+	 * 把原函数入口前那份哈希原样搬过来即可：调用点期望的正是它（kprobe
+	 * 路径已经证明两者一致），这样无需给几十个 hook 替换函数加 __nocfi，
+	 * 也不必削弱其它调用的 CFI 加固。
+	 */
+	tramp[5] = kcfi_hash;
+
+	/* word 6 是 orig 的 BTI 落地板，被搬走的指令从 word 7 开始 */
+	tramp[6] = HK_INS_BTI_JC;
 
 	memset(&ctx, 0, sizeof(ctx));
-	ctx.dst = tramp + 6;
+	ctx.dst = tramp + 7;
 	ctx.src = h->saved;
 	ctx.tramp_start = addr;
-	ctx.tramp_end = addr + HK_INLINE_PATCH_LEN;
+	ctx.tramp_end = addr + h->window;
 	ctx.backup_start = mem + 24;
 
-	for (i = 0; i < HK_INLINE_ENTRY_MAX; i++) {
+	for (i = 0; i < h->window / 4; i++) {
 		ctx.inst_addr = addr + i * 4;
 		ret = hk_relo_inst(&ctx, saved[i]);
 		if (ret) {
@@ -985,39 +1133,64 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	 * applies: br x17 stays when the attribute can be cleared, otherwise ret
 	 * x17 is used, which is a return and has no landing pad requirement
 	 */
-	ctx.inst_addr = addr + HK_INLINE_PATCH_LEN;
+	ctx.inst_addr = addr + h->window;
 	h->use_br_x17 = true;
-	if (hk_bti_guard_track(h, addr + HK_INLINE_PATCH_LEN))
+	if (hk_bti_guard_track(h, addr + h->window))
 		h->use_br_x17 = false;
-	ret = hk_relo_stub(&ctx, addr + HK_INLINE_PATCH_LEN, h->use_br_x17);
+	ret = hk_relo_stub(&ctx, addr + h->window, h->use_br_x17);
 	if (ret)
 		goto err_guard;
 
-	ret = hk_engine_write((void *)mem, tramp, ctx.count * 4 + 24);
+	/* 字头 7 个字（含 KCFI 哈希与 orig 落地板），再加搬过来的指令 */
+	ret = hk_engine_write((void *)mem, tramp, ctx.count * 4 + 28);
 	if (ret)
 		goto err_guard;
 
-	h->orig = mem + 20;
+	h->orig = mem + 24;
 
-	/*
-	 * the detour is written in one call, so a multi instruction window goes
-	 * through stop_machine: no core is running while the entry changes from
-	 * the caller's bytes to bti jc plus an absolute jump
-	 */
-	detour[0] = HK_INS_BTI_JC;
-	detour[1] = HK_INS_LDR_X17;
-	detour[2] = HK_INS_RET_X17;
-	detour[3] = mem & 0xFFFFFFFF;
-	detour[4] = mem >> 32;
-	ret = hk_engine_write((void *)addr, detour, HK_INLINE_PATCH_LEN);
-	if (ret) {
-		hk_engine_write((void *)addr, h->saved, HK_INLINE_PATCH_LEN);
-		goto err_guard;
+	if (!pre) {
+		/*
+		 * the detour is written in one call, so a multi instruction window goes
+		 * through stop_machine: no core is running while the entry changes from
+		 * the caller's bytes to bti jc plus an absolute jump
+		 */
+		if (near_ok) {
+			/*
+			 * [B-RANGE] trampoline 在 ±128MB 内：入口只需一条 b。
+			 * 这是最省的改写 —— 完全不需要 bti 落地板、不需要字面量池，
+			 * 窗口也只有 4 字节，连 bti+mov+mov+b 这种短包装都装得下。
+			 */
+			long delta = (long)(mem - addr);
+			u32 insn = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
+
+			detour[0] = insn;
+			ret = hk_engine_write((void *)addr, detour, 4);
+			if (ret) {
+				hk_engine_write((void *)addr, h->saved, h->window);
+				goto err_guard;
+			}
+		} else {
+			/*
+			 * trampoline 太远：bti jc ; ldr x17,#8 ; br/ret x17 ; .quad mem
+			 * 共 20 字节，因此窗口必须是 5 条指令。
+			 */
+			detour[0] = HK_INS_BTI_JC;
+			detour[1] = HK_INS_LDR_X17;
+			detour[2] = HK_INS_RET_X17;
+			detour[3] = mem & 0xFFFFFFFF;
+			detour[4] = mem >> 32;
+			ret = hk_engine_write((void *)addr, detour, HK_INLINE_PATCH_LEN);
+			if (ret) {
+				hk_engine_write((void *)addr, h->saved, h->window);
+				goto err_guard;
+			}
+		}
+
 	}
 
 	kfree(tramp);
-	pr_info("[lkmhook] inline %s addr=0x%lx tramp=0x%lx words=%u br_x17=%u\n",
-		sym, addr, mem, ctx.count, h->use_br_x17 ? 1 : 0);
+	pr_info("[lkmhook] inline %s addr=0x%lx tramp=0x%lx words=%u window=%u near=%d br_x17=%u\n",
+		sym, addr, mem, ctx.count, h->window, (int)near_ok, h->use_br_x17 ? 1 : 0);
 	return 0;
 
 err_guard:
@@ -1025,14 +1198,21 @@ err_guard:
 	hk_exec_free(h->mem);
 	h->mem = NULL;
 	pr_warn("[lkmhook] inline %s failed %d\n", sym, ret);
-err_free:
+	err_free:
+	/* 分配已经前移到取指令之前，这里要把它收掉，否则可执行页泄漏 */
+	if (h->mem) {
+		hk_exec_free(h->mem);
+		h->mem = NULL;
+	}
 	kfree(tramp);
+	return ret;
 	return ret;
 }
 
 __nocfi int hk_inline_hook(struct hk_inline *h, const char *sym,
 			   const char *wrapper_sym)
 {
+	unsigned long wrapper = 0;
 	unsigned long addr = 0;
 	int ret;
 
@@ -1052,11 +1232,85 @@ __nocfi int hk_inline_hook(struct hk_inline *h, const char *sym,
 	ret = hk_inline_own(h, sym, addr, HK_INLINE_PATCH_LEN);
 	if (ret)
 		return ret;
+	wrapper = hk_resolve(wrapper_sym);
+	if (!wrapper) {
+		pr_warn("[lkmhook] inline resolve %s failed\n", wrapper_sym);
+		hk_inline_release(h);
+		return -ENODATA;
+	}
 	mutex_lock(&g_inline_lock);
-	ret = hk_inline_apply(h, sym, wrapper_sym, addr);
+	ret = hk_inline_apply(h, sym, wrapper, addr, false);
 	mutex_unlock(&g_inline_lock);
 	if (ret)
 		hk_inline_release(h);
+	return ret;
+}
+
+/*
+ * [ADAPTER] 地址版入口。
+ *
+ * 原 hk_inline_hook() 自己按符号名解析目标和 wrapper；lkm4ctr 的 shadow_hook
+ * 早就解析好了地址（还能在多个候选名之间回退），wrapper 是模块内静态函数，
+ * 名字不一定在 kallsyms 里。所以这里直接收两个地址，跳过解析。
+ */
+__nocfi int hk_inline_hook_addr_pre(struct hk_inline *h, const char *name,
+				unsigned long addr, unsigned long wrapper)
+{
+	int ret;
+
+	if (!h || !name || !addr || !wrapper)
+		return -EINVAL;
+
+	ret = hk_inline_own(h, name, addr, HK_INLINE_PATCH_LEN);
+	if (ret)
+		return ret;
+	mutex_lock(&g_inline_lock);
+	ret = hk_inline_apply(h, name, wrapper, addr, true);
+	mutex_unlock(&g_inline_lock);
+	if (ret)
+		hk_inline_release(h);
+	return ret;
+}
+
+/*
+ * [RACE] 第二阶段：改写入口。
+ *
+ * 必须等调用方把 hook->original 指到 trampoline 之后再调，否则会出现
+ * "入口已经跳进替换函数，但 original 还是 NULL" 的窗口 —— 开机时几百个
+ * 线程在跑 prepare_creds，这个窗口必被撞上，实测直接 NULL 解引用 panic
+ * （pc=0x0，lr=vendor_kernel_hook_prepare_creds+0x1c）。
+ */
+__nocfi int hk_inline_commit(struct hk_inline *h)
+{
+	u32 detour[HK_INLINE_ENTRY_MAX];
+	unsigned long mem;
+	int ret;
+
+	if (!h || !h->addr || !h->mem)
+		return -EINVAL;
+
+	mem = (unsigned long)h->mem;
+	mutex_lock(&g_inline_lock);
+	if (h->window == 4) {
+		long delta = (long)(mem - h->addr);
+
+		detour[0] = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
+		ret = hk_engine_write((void *)h->addr, detour, 4);
+	} else {
+		detour[0] = HK_INS_BTI_JC;
+		detour[1] = HK_INS_LDR_X17;
+		detour[2] = HK_INS_RET_X17;
+		detour[3] = mem & 0xFFFFFFFF;
+		detour[4] = mem >> 32;
+		ret = hk_engine_write((void *)h->addr, detour, HK_INLINE_PATCH_LEN);
+	}
+	if (ret)
+		hk_engine_write((void *)h->addr, h->saved, h->window);
+	mutex_unlock(&g_inline_lock);
+
+	if (!ret)
+		pr_info("[lkmhook] inline %s addr=0x%lx tramp=0x%lx window=%u\n",
+			h->name, h->addr, mem, h->window);
 	return ret;
 }
 
@@ -1072,7 +1326,7 @@ int hk_inline_disable(struct hk_inline *h)
 		mutex_unlock(&g_inline_lock);
 		return 0;
 	}
-	if (hk_engine_write((void *)h->addr, h->saved, HK_INLINE_PATCH_LEN)) {
+	if (hk_engine_write((void *)h->addr, h->saved, h->window)) {
 		mutex_unlock(&g_inline_lock);
 		return -EIO;
 	}
@@ -1181,17 +1435,11 @@ void hk_inline_unhook(struct hk_inline *h)
 		return;
 	}
 	if (!hk_wait_tasks_rcu()) {
-		/*
-		 * the entry is restored, but a core that fetched the detour before
-		 * disable can still be running inside the trampoline, and we could
-		 * not wait for it. freeing now is a use-after-free, so keep the
-		 * trampoline: the pending entry holds this module's memory and
-		 * blocks rmmod until a later retry gets a real grace period.
-		 */
+		/* entry restored, but no grace period to prove no core is still
+		 * inside the trampoline -- keep it (pending blocks rmmod), never
+		 * free on the skip or it is a use-after-free */
 		h->pending = true;
 		hk_inline_pending_add(h);
-		pr_warn("[lkmhook] inline unhook %s parked, no tasks-RCU to wait on\n",
-			h->name ? h->name : "?");
 		return;
 	}
 	hk_inline_free(h);
@@ -1230,9 +1478,8 @@ void hk_inline_exit(void)
 			continue;
 		}
 		if (!hk_wait_tasks_rcu()) {
-			/* entry restored, but no grace period to prove no core
-			 * is still in the trampoline -- keep it and retry, never
-			 * free on the skip */
+			/* restored but cannot wait for the running core -- keep it
+			 * pending and retry next pass, never free on the skip */
 			list_add(&ent->list, &work);
 			continue;
 		}
@@ -1425,3 +1672,77 @@ __nocfi int hk_inline_probe(const char *sym, struct hk_inline_probe *out)
 	out->reason = "no branch stub found";
 	return 0;
 }
+
+/*
+ * [PROBE-ADDR] 地址版探测。
+ *
+ * lkm4ctr 的 shadow_hook 自己解析符号、自己算目标地址（hook->address），
+ * 所以装的时候只有地址、没有符号名。原来 hk_inline_probe() 只能按名字查，
+ * 结果就是**装之前从来没有判过入口状态** —— 探测函数写好了却没人调用。
+ *
+ * 后果最典型的一条：5.10 GKI 用 -fpatchable-function-entry 在函数入口预留
+ * ftrace patch 点（mov x9, lr），直接覆盖它会破坏 ftrace 的记账，tracing 一旦
+ * arm 就崩。HooKern（Dere3046/_patchHarmony 用的那个引擎）对这种情况有专门的
+ * HK_INLINE_PATCHSITE 状态并且在装前拒绝；我们同一个状态机也有，就是没接上。
+ *
+ * 这里只做「按地址」的等价判定：不解析符号、不追分支链（调用方给的就是要
+ * 打的那个地址），其余判据与 hk_inline_probe() 完全一致。
+ */
+__nocfi int hk_inline_probe_addr(unsigned long addr, struct hk_inline_probe *out)
+{
+	struct hk_relo_ctx ctx;
+	u8 raw[HK_INLINE_PATCH_LEN];
+	u32 win[HK_INLINE_ENTRY_MAX];
+	u32 scratch[HK_PROBE_SCRATCH];
+	u32 i;
+	int ret;
+
+	if (!out)
+		return -EINVAL;
+	memset(out, 0, sizeof(*out));
+	out->patch_len = HK_INLINE_PATCH_LEN;
+	out->state = HK_INLINE_UNRESOLVED;
+	out->reason = "no address";
+
+	if (!addr)
+		return 0;
+	if (!hk_ker_addr_ok(addr)) {
+		out->state = HK_INLINE_UNSUPPORTED;
+		out->reason = "not a kernel address";
+		return 0;
+	}
+	out->addr = addr;
+	out->target = addr;
+
+	if (hk_read_code(addr, raw, sizeof(raw))) {
+		out->state = HK_INLINE_UNREADABLE;
+		out->reason = "entry not readable";
+		return 0;
+	}
+	for (i = 0; i < HK_INLINE_ENTRY_MAX; i++)
+		win[i] = hk_get_insn(raw + i * 4);
+
+	out->state = hk_stub_state(win, &out->reason);
+	if (out->state != HK_INLINE_PLAIN)
+		return 0;
+
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.dst = scratch;
+	ctx.src = raw;
+	ctx.tramp_start = addr;
+	ctx.tramp_end = addr + HK_INLINE_PATCH_LEN;
+	for (i = 0; i < HK_INLINE_ENTRY_MAX; i++) {
+		ctx.inst_addr = addr + i * 4;
+		ret = hk_relo_inst(&ctx, win[i]);
+		if (ret) {
+			out->state = HK_INLINE_UNSUPPORTED;
+			out->reason = "entry operand points into the patched window";
+			return 0;
+		}
+	}
+
+	out->state = HK_INLINE_PLAIN;
+	out->reason = "no branch stub found";
+	return 0;
+}
+

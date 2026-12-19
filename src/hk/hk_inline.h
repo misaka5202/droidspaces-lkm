@@ -59,6 +59,13 @@ struct hk_inline {
  */
 int hk_inline_hook(struct hk_inline *h, const char *sym,
 		   const char *wrapper_sym);
+/*
+ * 分两阶段，调用方必须在两步之间把 hook->original 指到 h->orig：
+ * 入口一旦改写，内核任何线程都可能立刻跳进替换函数并去调 original。
+ */
+int hk_inline_hook_addr_pre(struct hk_inline *h, const char *name,
+			    unsigned long addr, unsigned long wrapper);
+int hk_inline_commit(struct hk_inline *h);
 /* restore the entry, -EIO when the write fails and the hook stays live. the
  * window is released with the restore, a later install may take it */
 int hk_inline_disable(struct hk_inline *h);
@@ -140,4 +147,5 @@ struct hk_inline_probe {
  * 0 when the report was filled, -EINVAL on a NULL argument.
  */
 int hk_inline_probe(const char *sym, struct hk_inline_probe *out);
+int hk_inline_probe_addr(unsigned long addr, struct hk_inline_probe *out);
 #endif
