@@ -170,6 +170,23 @@ jobs:
             dump_fn "$_f" droid_lkm_devtmpfs_register
           done
 
+      - name: Build ABI probe
+        # 失败不阻断，与 kprobe 探针一致；解析结论在 Extract 一步把关。
+        # Not fatal, same as the kprobe probe; the Extract step gates it.
+        continue-on-error: true
+        env:
+          KMI: ${{ inputs.kmi }}
+        run: |
+          set -euxo pipefail
+          KDIR="/opt/ddk/kdir/$KMI"
+          rm -rf /tmp/abi && mkdir -p /tmp/abi
+          # src/abi 是 BTF 解析器的唯一来源，构建时暂存为 ./abi。
+          # src/abi is the only source of the BTF reader; stage it as ./abi.
+          cp -r "$GITHUB_WORKSPACE/src/abi" /tmp/abi/abi
+          cp "$GITHUB_WORKSPACE"/extra/abi_probe/* /tmp/abi/
+          make -C "$KDIR" M=/tmp/abi modules -j"$(nproc)" 2>&1 | tail -n 30
+          ls -la /tmp/abi/abi_probe.ko
+
       - name: Build init and initramfs
         run: |
           set -euxo pipefail
@@ -200,6 +217,11 @@ jobs:
           # The kprobe coverage probe loads last (the target list is compiled in).
           if [ -f /tmp/probe/kprobe_probe.ko ]; then
             cp /tmp/probe/kprobe_probe.ko "$MODS/10-kprobe_probe.ko"
+          fi
+          # ABI 探针不依赖其它模块，最先加载。
+          # The ABI probe depends on nothing, so it loads first.
+          if [ -f /tmp/abi/abi_probe.ko ]; then
+            cp /tmp/abi/abi_probe.ko "$MODS/00-abi_probe.ko"
           fi
           ls -la "$MODS"
 
@@ -299,6 +321,18 @@ jobs:
             exit 1
           fi
 
+      - name: Extract ABI coverage
+        run: |
+          set -uo pipefail
+          grep -aE 'ABI-BTF' qemu-console.log | tr -d '\r' > abi-coverage.txt || true
+          cat abi-coverage.txt
+          # 设备内 BTF 解析值必须与 DDK 编译期 offsetof 一致。
+          # The in-kernel BTF values must equal the DDK compile-time offsets.
+          if ! grep -qE 'ABI-BTF summary checked=[1-9][0-9]* match=[1-9][0-9]* mismatch=0 missing=0' abi-coverage.txt; then
+            echo "::error::ABI 探针结果不一致 / the ABI probe reported a mismatch"
+            exit 1
+          fi
+
       - name: Upload console log
         if: always()
         uses: actions/upload-artifact@v7
@@ -307,4 +341,5 @@ jobs:
           path: |
             qemu-console.log
             kprobe-coverage.txt
+            abi-coverage.txt
           if-no-files-found: warn
