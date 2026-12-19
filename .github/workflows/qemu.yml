@@ -144,8 +144,8 @@ jobs:
             # Three install entry points: hk's *_install / *_hook and
             # cgrouplimits' own ctl_probe_one wrapper.
             grep -rhoE '(hk_(inline|kprobe|kretprobe|patch|redir|sighook)_(install|hook)|ctl_probe_one)\([^)]*"[A-Za-z_][A-Za-z0-9_]*"' \
-              "$GITHUB_WORKSPACE/extra" /tmp/lkm4ctr 2>/dev/null \
-              | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, - | tr -d '\n'
+              "$GITHUB_WORKSPACE/src" /tmp/lkm4ctr 2>/dev/null \
+              | grep -oE '"[A-Za-z_][A-Za-z0-9_]*"' | tr -d '"' | sort -u | paste -sd, - | tr -d '\n' || true
             printf '"\n'
           } > /tmp/probe/targets.h
           wc -c /tmp/probe/targets.h
