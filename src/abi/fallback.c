@@ -155,24 +155,48 @@ static const struct ds_abi_table ds_abi_tables[] = {
 	TABLE("6.1", ds_abi_fallback_61),
 };
 
-u32 ds_abi_fallback_offset(const char *strct, const char *field, bool *found)
+/*
+ * The table for the running KMI, or NULL. The KMI is a prefix of the
+ * release, so the boundary check keeps "6.1" from matching "6.12.5".
+ */
+static const struct ds_abi_table *ds_abi_table_for(const char *release)
 {
-	const char *release = utsname()->release;
-	size_t i, j;
+	size_t i;
 
-	*found = false;
 	for (i = 0; i < ARRAY_SIZE(ds_abi_tables); i++) {
 		const struct ds_abi_table *t = &ds_abi_tables[i];
+		size_t n = strlen(t->kmi);
 
-		if (strncmp(release, t->kmi, strlen(t->kmi)))
+		if (strncmp(release, t->kmi, n))
 			continue;
-		for (j = 0; t->entries[j].strct; j++) {
-			if (strcmp(t->entries[j].strct, strct) ||
-			    strcmp(t->entries[j].field, field))
-				continue;
-			*found = true;
-			return t->entries[j].offset_bits;
-		}
+		if (release[n] && release[n] != '.' && release[n] != '-')
+			continue;
+		return t;
+	}
+	return NULL;
+}
+
+const char *ds_abi_fallback_kmi(void)
+{
+	const struct ds_abi_table *t = ds_abi_table_for(utsname()->release);
+
+	return t ? t->kmi : "none";
+}
+
+u32 ds_abi_fallback_offset(const char *strct, const char *field, bool *found)
+{
+	const struct ds_abi_table *t = ds_abi_table_for(utsname()->release);
+	size_t j;
+
+	*found = false;
+	if (!t)
+		return 0;
+	for (j = 0; t->entries[j].strct; j++) {
+		if (strcmp(t->entries[j].strct, strct) ||
+		    strcmp(t->entries[j].field, field))
+			continue;
+		*found = true;
+		return t->entries[j].offset_bits;
 	}
 	return 0;
 }

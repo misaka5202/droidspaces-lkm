@@ -381,7 +381,7 @@ jobs:
             # 内核没有 BTF：唯一依据是静态回退表，必须整表齐全且零错值。
             # No BTF in this kernel: the static table is the only source, so
             # it must be complete and free of wrong values.
-            if ! grep -qE 'ABI-FALLBACK summary checked=[1-9][0-9]* match=[1-9][0-9]* mismatch=0 missing=0' abi-coverage.txt; then
+            if ! grep -qE 'ABI-FALLBACK kmi=[^ ]+ summary checked=[1-9][0-9]* match=[1-9][0-9]* mismatch=0 missing=0' abi-coverage.txt; then
               echo "::error::无 BTF 且静态回退表不完整 / no BTF and the fallback table is incomplete"
               exit 1
             fi
@@ -392,10 +392,11 @@ jobs:
               echo "::error::ABI 探针结果不一致 / the ABI probe reported a mismatch"
               exit 1
             fi
-            # 静态回退表也必须与编译期偏移一致（缺项可以，错值不行）。
-            # The static fallback table must match too (missing is fine, wrong is not).
-            if grep -q 'ABI-FALLBACK summary' abi-coverage.txt &&
-               ! grep -qE 'ABI-FALLBACK summary checked=[1-9][0-9]* match=[1-9][0-9]* mismatch=0' abi-coverage.txt; then
+            # 静态回退表只作兜底：BTF 已是权威来源，表里缺项可以，错值不行。
+            # The static table is a fallback only: with BTF authoritative,
+            # missing entries are fine but wrong ones are not.
+            if grep -q 'ABI-FALLBACK kmi=' abi-coverage.txt &&
+               ! grep -qE 'ABI-FALLBACK kmi=[^ ]+ summary checked=[1-9][0-9]* match=[0-9]+ mismatch=0' abi-coverage.txt; then
               echo "::error::静态回退表与编译期偏移不一致 / the fallback table drifted"
               exit 1
             fi

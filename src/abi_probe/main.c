@@ -260,8 +260,9 @@ fallback:
 		pr_info("ABI-FALLBACK struct=%s field=%s offset=%u expected=%u match=no\n",
 			c->strct, c->field, off, c->offset_bits);
 	}
-	pr_info("ABI-FALLBACK summary checked=%zu match=%d mismatch=%d missing=%d\n",
-		ARRAY_SIZE(abi_checks), match, mismatch, missing);
+	pr_info("ABI-FALLBACK kmi=%s summary checked=%zu match=%d mismatch=%d missing=%d\n",
+		ds_abi_fallback_kmi(), ARRAY_SIZE(abi_checks), match, mismatch,
+		missing);
 	return 0;
 }
 

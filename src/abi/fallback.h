@@ -24,4 +24,7 @@ struct ds_abi_fallback {
  */
 u32 ds_abi_fallback_offset(const char *strct, const char *field, bool *found);
 
+/* KMI of the table used for the running kernel ("6.1", ...), or "none". */
+const char *ds_abi_fallback_kmi(void);
+
 #endif /* DS_ABI_FALLBACK_H */
