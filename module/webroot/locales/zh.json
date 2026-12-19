@@ -2,7 +2,6 @@
   "app.title": "Droidspaces LKM",
   "route.short.anland6": "Anland 6.x",
   "tab.home": "主页",
-  "tab.route": "切换路线",
   "tab.diag": "诊断",
   "tab.about": "关于",
   "tab.modules": "模块",
@@ -47,8 +46,6 @@
   "about.pack5": "5.x RootFS 构建仓库",
   "about.pack6": "6.x Anland RootFS 仓库",
   "about.note": "本模块其余部分为 GPL-2.0。",
-  "toast.saved": "路线已保存，重启后生效。",
-  "toast.saveFailed": "保存路线失败",
   "toast.copied": "已复制",
   "toast.copyFailed": "复制失败",
   "toast.openFailed": "无法打开链接"

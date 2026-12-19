@@ -2,7 +2,6 @@
   "app.title": "Droidspaces LKM",
   "route.short.anland6": "Anland 6.x",
   "tab.home": "Home",
-  "tab.route": "Route",
   "tab.diag": "Diagnostics",
   "tab.about": "About",
   "tab.modules": "Modules",
@@ -47,8 +46,6 @@
   "about.pack5": "5.x RootFS builder",
   "about.pack6": "6.x Anland RootFS",
   "about.note": "The rest of this module is GPL-2.0.",
-  "toast.saved": "Route saved. Applies after reboot.",
-  "toast.saveFailed": "Failed to save route",
   "toast.copied": "Copied",
   "toast.copyFailed": "Copy failed",
   "toast.openFailed": "Could not open the link"

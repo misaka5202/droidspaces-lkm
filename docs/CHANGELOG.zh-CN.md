@@ -46,6 +46,8 @@
 - `uart_guard` 独立模块：现在是 `droid_lkm_cg` 的一个组件。
 - WebUI 的显示路线页与页签：路线仍可在安装时（音量键）、`module/route`
   或 `action.sh route` 里选择。
+- 两份 README、安装器文案与 19 个 WebUI locale 文件中关于已移除显示路线页的残留；
+  统一改为指向 `action.sh route` / `module/route`，并删除不再使用的 WebUI locale 键。
 
 ## v0.1.30
 

@@ -51,6 +51,9 @@ documented there as well.
 - `uart_guard` as a standalone module: it is a component of `droid_lkm_cg` now.
 - the WebUI display-route page and tab: the route is still chosen at install time
   (volume keys), by `module/route`, or with `action.sh route`.
+- references to the removed WebUI display-route page in both READMEs, the
+  installer strings and the 19 WebUI locale files; they now point at
+  `action.sh route` / `module/route` (and the unused WebUI locale keys are gone).
 
 - `droid_lkm_cg` is one module carrying `pids`, `cpu` and `uart_guard` as components, built from `src/cgrouplimits/` with `-DDROID_COMPONENT_BUILD`; `disable_uart_guard` now feeds `component_blacklist` instead of skipping a separate module.
 - All kernel sources live under `src/` (`hk`, `cgrouplimits`, `net_ip6nat`, `devtmpfs_lkm`, `abi`, ...); `scripts/build_modules.sh` and the module Makefiles point there.

@@ -177,7 +177,7 @@ else
 fi
 printf '%s\n' "$ROUTE" > "$ROUTE_FILE" 2>/dev/null
 ui_print "- $(printf "$M_ROUTE_SET" "$ROUTE")"
-ui_print "- ${M_ROUTE_WEBUI}"
+ui_print "- ${M_ROUTE_CHANGE}"
 ui_print "- ${M_PACKAGES}"
 ui_print "  5.x: https://github.com/misaka5202/Droidspaces-rootfs-Desktop-builder"
 ui_print "  6.x: https://github.com/misaka5202/droidspaces-anland6-rootfs"

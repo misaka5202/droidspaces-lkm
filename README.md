@@ -232,8 +232,10 @@ The module picks the `.ko` matching `/proc/sys/kernel/osrelease` at boot.
 On MediaTek devices, install/update also asks for a **display route** with a
 volume-key prompt when no previous config exists (VolUp = Anland 6.x,
 VolDown = standard desktop 5.x; if no key is read it uses `auto`). Upgrades
-keep the previous choice. Open the module WebUI afterwards to review or change
-the route (reboot to apply).
+keep the previous choice. To change the route later, run
+`action.sh route auto|anland6|desktop5` (or edit `route` in the module
+directory) and reboot; the WebUI Home and Diagnostics pages show the current
+route.
 
 The zip carries an `updateJson`, so the manager offers later releases directly;
 no need to come back here for a new version. If `raw.githubusercontent.com` is
@@ -316,7 +318,7 @@ matrix and the per-KMI build traps.
 | `anland6` | Anland 6.x / waylandbridge | Loads `mali_nsfix`; **never loads vkms** |
 | `desktop5` | Self-composited desktops (Anland 5.x route) | **Loads vkms**; does not load `mali_nsfix` |
 
-On non-MTK devices the Route tab is hidden from the bottom bar (the route only matters on Mali).
+On non-MTK devices the installer always sets `auto` (the route only matters on Mali).
 
 How to change it:
 
@@ -324,14 +326,13 @@ How to change it:
   installer asks for a volume-key choice - VolUp = Anland 6.x, VolDown =
   standard desktop 5.x. If no key is read, it falls back to `auto`. Existing
   installs keep their previous choice.
-- **Any time**: open this module's WebUI from the KernelSU module page, pick a
-  value and press Apply; takes effect after reboot.
-- **CLI**: `action.sh route auto|anland6|desktop5`.
+- **Any time**: run `action.sh route auto|anland6|desktop5`, or write the value
+  to `/data/adb/modules/droidspaces_lkm/route`; takes effect after reboot.
 
 The WebUI (`webroot/`, Material You style with a four-tab bottom bar: Home /
-Modules / Diagnostics / About; MD3 and MIUIx themes, 19 locales) lets you
-change the route any time. Home shows loaded modules, Route picks the display
-path, Modules toggles which `.ko` load at boot (see
+Modules / Diagnostics / About; MD3 and MIUIx themes, 19 locales) shows the
+current route on Home and Diagnostics. Home shows loaded modules, Modules
+toggles which `.ko` load at boot (see
 [section 1.2](#12-per-module-load-switches-ko_switch)), Diagnostics prints route,
 `/dev/mali0`, `mali_kbase`, `nshf_*`, the render node and recent logs, and
 About carries the repository plus both one-click pack links.
@@ -549,7 +550,7 @@ stating.
   would misattribute callers and silently redirect unrelated `find_get_pid`
   calls) and resolves no symbols at runtime; a failed check refuses to load.
 - The WebUI is a local page: every `ksu.exec` runs as root but only ever writes
-  the two config files `module/route` and `module/ko_switch` (there is no hot
+  the config file `module/ko_switch` (there is no hot
   `insmod`/`rmmod` from the page — switches apply on the next boot), and nothing is
   fetched from the network except locale files shipped inside the package.
 
@@ -609,7 +610,8 @@ Also check the boot guard: if three consecutive boots never reach
 **A. Self-composited desktop shows `no usable DRM render device` (or a black
 screen).** That is the Anland 5.x route: the compositor opens
 `/dev/dri/renderD128`, which Mali does not provide. Set the route to
-`desktop5` (WebUI Route tab, or `action.sh route desktop5`) and reboot. Under
+`desktop5` (`action.sh route desktop5`, or write it to the module's `route`
+file) and reboot. Under
 `auto`, `vkms` loads only when an `enable_vkms` file exists.
 
 **B. Anland 6.x session fails with `Failed to get pid pointer` /

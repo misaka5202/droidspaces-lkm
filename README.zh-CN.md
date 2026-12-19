@@ -195,7 +195,8 @@ namespace、devtmpfs、macvlan、IPv6 NAT。装上本模块后，同一次检查
 
 MediaTek 设备在**没有旧配置**时，安装/更新会用音量键提示选择显示路线
 （上 = Anland 6.x，下 = 标准桌面 5.x；读不到键则用 `auto`）。升级默认保留原
-选择。装完可在 KernelSU 模块页打开 WebUI 复核或修改（重启生效）。
+选择。之后要改路线，执行 `action.sh route auto|anland6|desktop5`（或改写模块目录下的
+`route` 文件）并重启；WebUI 的主页与诊断页会显示当前路线。
 
 包内带 `updateJson`，后续版本管理器会直接提示更新，不用再回这里下载。
 如果所在网络访问不了 `raw.githubusercontent.com`，把 `updateJson` 换成 jsDelivr 镜像：
@@ -232,7 +233,7 @@ droidspaces check                          # 应显示 All required features fou
 # 显示路线与显示链路状态
 cat /data/adb/modules/droidspaces_lkm/route            # auto | anland6 | desktop5
 sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # 一屏式状态
-# 或在 KernelSU 模块页打开本模块 WebUI：主页 / 切换路线 / 模块 / 诊断 / 关于
+# 或在 KernelSU 模块页打开本模块 WebUI：主页 / 模块 / 诊断 / 关于
 ```
 
 ---
@@ -273,17 +274,17 @@ sh /data/adb/modules/droidspaces_lkm/action.sh doctor  # 一屏式状态
 | `anland6` | Anland 6.x / waylandbridge | 装 `mali_nsfix`；**强制不装 vkms** |
 | `desktop5` | 自带标准合成器的桌面（Anland 5.x 路线） | **强制装 vkms**；不装 `mali_nsfix` |
 
-非 MTK 设备上底栏不显示「切换路线」页签（路线只对 Mali 有意义）。
+非 MTK 设备上安装器固定写入 `auto`（路线只对 Mali 有意义）。
 
 切换方式：
 
 - **安装 / 更新时**：MediaTek 设备在没有旧配置时会提示按音量键——上 = Anland
   6.x，下 = 标准桌面 5.x；读不到键则用 `auto`。老安装升级默认保留原选择。
-- **随时**：KernelSU 模块页打开本模块的 WebUI，单选后点「应用」，重启生效。
-- **命令行**：`action.sh route auto|anland6|desktop5`。
+- **随时**：执行 `action.sh route auto|anland6|desktop5`，或把值写入
+  `/data/adb/modules/droidspaces_lkm/route`；重启生效。
 
-WebUI（`webroot/`，Material You 风格 + 底栏五页签：主页 / 切换路线 / 模块 / 诊断 /
-关于；MD3 与 MIUIx 两套主题，19 个语言 locale）随时可改路线；主页显示模块加载
+WebUI（`webroot/`，Material You 风格 + 底栏四页签：主页 / 模块 / 诊断 / 关于；
+MD3 与 MIUIx 两套主题，19 个语言 locale）的主页与诊断页显示当前路线；主页显示模块加载
 情况，「模块」页逐个 `.ko` 选择开机是否加载（见 1.2 节），诊断页给 route、
 `/dev/mali0`、`mali_kbase`、`nshf_*`、render node 与日志，
 关于页放仓库与两个懒人包入口。
@@ -474,8 +475,8 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
   `BUG: scheduling while atomic ... ctl_subtree_pre [droid_lkm_cg]`，升级即可。
 - `mali_nsfix` 装钩子前会自校验 `struct module` 布局（错位会把无关的
   `find_get_pid` 调用也重定向掉），且运行期不解析任何符号；校验不过直接拒绝加载。
-- WebUI 是纯本地页面：`ksu.exec` 都以 root 执行，但只写 `module/route` 与
-  `module/ko_switch` 两个配置文件（不做热 insmod/rmmod，开关下次开机才生效），
+- WebUI 是纯本地页面：`ksu.exec` 都以 root 执行，但只写配置文件 `module/ko_switch`
+  （不做热 insmod/rmmod，开关下次开机才生效），
   除包内 locale 外不访问网络。
 
 ---
@@ -526,7 +527,7 @@ CPU limit 那一项也有一个容易被忽略的前提：Droidspaces 要求
 
 **A. 自带合成器的桌面报 `no usable DRM render device`（或黑屏）。** 这是 5.x
 路线：合成器要打开 `/dev/dri/renderD128`，而 Mali 不提供。把 route 设为
-`desktop5`（WebUI「切换路线」页，或 `action.sh route desktop5`）并重启；
+`desktop5`（`action.sh route desktop5`，或写入模块目录的 `route` 文件）并重启；
 `auto` 下只有存在 `enable_vkms` 文件时才会加载 vkms。
 
 **B. Anland 6.x 会话报 `Failed to get pid pointer` / `eglInitialize()` 返回
@@ -665,7 +666,7 @@ module/
 ├── i18n.sh            安装/操作/服务脚本文案
 ├── kmi.sh             KMI 推导逻辑，customize.sh 与 service.sh 共用
 ├── ko.sh              vermagic 读取与等长重写，customize.sh 与 service.sh 共用
-├── webroot/           KernelSU WebUI（主页 / 切换路线 / 诊断 / 关于）
+├── webroot/           KernelSU WebUI（主页 / 模块 / 诊断 / 关于）
 └── ko/                各 KMI 的 .ko + symcheck-*.txt
 ```
 
