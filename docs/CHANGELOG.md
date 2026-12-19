@@ -13,8 +13,6 @@ documented there as well.
 - `hk_kprobe_lookup()`: a third resolution path that asks the kernel's own
   table walker through a throw-away kprobe, used by `hk_resolve()` when the
   consumer's resolver and the kallsyms walk both fail.
-- `kallrecon` accepts an install-time `klp_addr` parameter, filled by the
-  installer from `/proc/kallsyms`.
 - `scripts/symcheck.allow`: the undefined kernel symbols of every module are
   checked against this allowlist, and an unlisted symbol fails the build.
 - `.github/workflows/qemu.yml`: builds the modules for one KMI, derives a
@@ -49,11 +47,14 @@ documented there as well.
 ### Removed
 
 - `extra/kallrecon/` (superseded by `src/hk`), the unreferenced `src/port*` trees, `scripts/gen_makefile.sh` and `scripts/phase7_eval.py`.
+- `prebuilt/devtmpfs_lkm.ko`: the last checked-in `.ko`; every module now comes from the build.
+- `uart_guard` as a standalone module: it is a component of `droid_lkm_cg` now.
 
 - `droid_lkm_cg` is one module carrying `pids`, `cpu` and `uart_guard` as components, built from `src/cgrouplimits/` with `-DDROID_COMPONENT_BUILD`; `disable_uart_guard` now feeds `component_blacklist` instead of skipping a separate module.
 - All kernel sources live under `src/` (`hk`, `cgrouplimits`, `net_ip6nat`, `devtmpfs_lkm`, `abi`, ...); `scripts/build_modules.sh` and the module Makefiles point there.
 - `hk_resolve_data()` resolves a data symbol - or a function's data reference - through a kprobe, with an instruction-decoding fallback for kernels that refuse the kprobe.
 - Docs: `docs/KMI-COVERAGE.md` now describes the one-binary-per-KMI plus fallback-table model, and both READMEs gained a `12.2 Source layout` section.
+- QEMU boot verified on all seven KMIs: every required module loads, hook targets resolve or degrade cleanly, and `ABI-SUMMARY` reports `mismatch=0`.
 
 ## 0.1.30 - 2026-12-19
 

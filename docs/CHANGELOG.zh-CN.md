@@ -21,7 +21,6 @@
 
 - `hk_kprobe_lookup()`：第三条解析路径，用一次性 kprobe 借内核自己的符号表解析；
   `hk_resolve()` 在消费者解析器和 kallsyms 遍历都失败时使用它。
-- `kallrecon` 支持安装时传入 `klp_addr` 参数，由安装器从 `/proc/kallsyms` 读取。
 - `scripts/symcheck.allow`：所有模块的未定义内核符号都要对照这份白名单，未登记的
   符号直接让构建失败。
 - `.github/workflows/qemu.yml`：编一个 KMI 的模块，用 DDK 的 `vmlinux` 取出可启动的
@@ -39,6 +38,12 @@
   `ksud insmod` → `lkm/lkmloader` → `insmod`；失败只提示，不阻断安装，开机由
   `service.sh` 重试。
 - 打包增加体积门槛：单个 KMI 的压缩包 ≤ 2 MB，合并包 ≤ 15 MB。
+- QEMU 启动验证覆盖全部 7 个 KMI：必需模块全部加载，钩子目标解析或干净降级，`ABI-SUMMARY` 每项 `mismatch=0`。
+
+### 移除
+
+- `prebuilt/devtmpfs_lkm.ko`：最后一份签入的 `.ko`，现在所有模块都由构建产生。
+- `uart_guard` 独立模块：现在是 `droid_lkm_cg` 的一个组件。
 
 ## v0.1.30
 
