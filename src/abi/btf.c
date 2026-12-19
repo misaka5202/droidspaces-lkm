@@ -16,8 +16,6 @@
 
 #include "btf.h"
 
-#define DS_ABI_BTF_MAGIC	0xeb9f
-
 /* BTF kinds, as of the v1 format. */
 enum {
 	DS_ABI_KIND_INT = 1,
@@ -52,7 +50,6 @@ struct ds_abi_btf {
 	u32 id;
 };
 
-static const u8 *ds_abi_blob;
 static const char *ds_abi_strs;
 static size_t ds_abi_strs_size;
 static struct ds_abi_type *ds_abi_types;
@@ -192,7 +189,6 @@ int ds_abi_btf_load(const void *blob, size_t size)
 		ds_abi_count++;
 		start += 12 + words * 4;
 	}
-	ds_abi_blob = b;
 	return 0;
 
 out:
@@ -206,7 +202,6 @@ void ds_abi_btf_release(void)
 	kvfree(ds_abi_types);
 	ds_abi_types = NULL;
 	ds_abi_count = 0;
-	ds_abi_blob = NULL;
 	ds_abi_strs = NULL;
 	ds_abi_strs_size = 0;
 }
@@ -236,40 +231,6 @@ const struct ds_abi_btf *ds_abi_btf_find(const char *name)
 u32 ds_abi_btf_size(const struct ds_abi_btf *type)
 {
 	return rd32(type_at(type->id)->p + 8);
-}
-
-/* Size in bytes of a type, following the usual aliasing kinds. */
-static u32 type_size(u32 id, unsigned depth)
-{
-	const struct ds_abi_type *t;
-	u32 n;
-
-	if (!id || id >= ds_abi_count || depth > 128)
-		return 0;
-	t = type_at(id);
-	n = rd32(t->p + 8);
-	switch (t->kind) {
-	case DS_ABI_KIND_TYPEDEF:
-	case DS_ABI_KIND_VOLATILE:
-	case DS_ABI_KIND_CONST:
-	case DS_ABI_KIND_RESTRICT:
-	case DS_ABI_KIND_TYPE_TAG:
-		return type_size(n, depth + 1);
-	case DS_ABI_KIND_PTR:
-		return sizeof(void *);
-	case DS_ABI_KIND_ARRAY:
-		return type_size(rd32(t->p + 12), depth + 1) *
-		       rd32(t->p + 20);
-	case DS_ABI_KIND_INT:
-	case DS_ABI_KIND_STRUCT:
-	case DS_ABI_KIND_UNION:
-	case DS_ABI_KIND_ENUM:
-	case DS_ABI_KIND_FLOAT:
-	case DS_ABI_KIND_ENUM64:
-		return n;
-	default:
-		return 0;
-	}
 }
 
 static int field_at(u32 id, const char *name, u64 base, unsigned depth,

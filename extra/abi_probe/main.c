@@ -53,7 +53,6 @@ static const struct abi_check abi_checks[] = {
 	ABI_CHECK(pid, numbers),
 	ABI_CHECK(pid_namespace, level),
 	ABI_CHECK(pid_namespace, child_reaper),
-	ABI_CHECK(pid_namespace, pid_cache),
 	ABI_CHECK(pid_namespace, user_ns),
 	ABI_CHECK(pid_namespace, ns),
 	ABI_CHECK(signal_struct, nr_threads),
