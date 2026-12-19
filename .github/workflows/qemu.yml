@@ -32,6 +32,11 @@ on:
         required: false
         type: string
         default: '0'
+      cross_from:
+        description: '跨 KMI 实测的源 KMI（空=不测）/ Source KMI for the cross-KMI trial (empty = skip)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -256,6 +261,13 @@ jobs:
             --mods "$MODS" \
             --out "$GITHUB_WORKSPACE/qemu-out/initramfs.cpio.gz"
 
+          # 跨 KMI 任务从这里读目标内核的 vermagic。
+          # The cross-KMI job reads the target kernel's vermagic from here.
+          for _f in "$GITHUB_WORKSPACE"/out/*.ko; do
+            cp "$_f" "$GITHUB_WORKSPACE/qemu-out/vermagic-ref.ko"
+            break
+          done
+
       - name: Upload boot inputs
         if: always()
         uses: actions/upload-artifact@v7
@@ -380,4 +392,161 @@ jobs:
             qemu-console.log
             kprobe-coverage.txt
             abi-coverage.txt
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------
+  # 跨 KMI 实测：用 cross_from 的 DDK 编译模块，改写成这次的 vermagic 并去掉
+  # __versions，然后在本次 KMI 的内核里加载。这是单二进制目标的第一次真实
+  # 检验：代码是用另一套头文件编的，运行期靠 ds_abi 自校验兜底。
+  #
+  # Cross-KMI trial: build with cross_from's DDK, retarget to this KMI's
+  # vermagic (and drop __versions), then load them in this KMI's kernel. It
+  # is the first real test of the single-binary target: the code was built
+  # against another KMI's headers and relies on the ds_abi self-check.
+  # ---------------------------------------------------------------------
+  build-cross:
+    name: Build ${{ inputs.cross_from }} modules, retarget to ${{ inputs.kmi }}
+    needs: build-image
+    if: ${{ inputs.cross_from != '' }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.cross_from }}-${{ inputs.ddk_release }}
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Fetch upstream
+        run: |
+          set -euxo pipefail
+          command -v git >/dev/null || { apt-get update -qq && apt-get install -y -qq git ca-certificates; }
+          rm -rf /tmp/lkm4ctr
+          if ! git clone --depth=1 --branch "${{ inputs.upstream_ref }}" \
+                 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr 2>/dev/null; then
+            git clone --depth=1 https://github.com/cyanmint/lkm4ctr.git /tmp/lkm4ctr
+          fi
+          if [ -d "$GITHUB_WORKSPACE/patches" ]; then
+            for p in "$GITHUB_WORKSPACE"/patches/*.patch; do
+              [ -f "$p" ] || continue
+              git -C /tmp/lkm4ctr apply -v "$p"
+            done
+          fi
+
+      - name: Compile modules for the source KMI
+        run: |
+          set -uo pipefail
+          KMI="${{ inputs.cross_from }}"
+          KDIR="/opt/ddk/kdir/$KMI"
+          test -d "$KDIR" || { echo "::error::DDK 目录不存在 / DDK dir missing: $KDIR"; exit 1; }
+          bash "$GITHUB_WORKSPACE/scripts/build_modules.sh" \
+            "$KMI" "$KDIR" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/out"
+
+      - name: Download the target KMI's boot inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: qemu-${{ inputs.kmi }}
+          path: qemu-out
+
+      - name: Retarget to the target vermagic
+        run: |
+          set -euxo pipefail
+          VERMAGIC=$(python3 "$GITHUB_WORKSPACE/tools/rewrite_ko.py" --print qemu-out/vermagic-ref.ko \
+            | sed -n 's/^vermagic  *//p')
+          test -n "$VERMAGIC"
+          echo ">>> target vermagic: $VERMAGIC"
+          python3 "$GITHUB_WORKSPACE/tools/make_single_binary.py" \
+            --src-dir out --vermagic "$VERMAGIC" --drop-modversions --out cross-out
+
+      - name: Stage the cross modules
+        run: |
+          set -euxo pipefail
+          MODS="$GITHUB_WORKSPACE/cross-mods"
+          rm -rf "$MODS" && mkdir -p "$MODS"
+          i=0
+          for f in "$GITHUB_WORKSPACE"/cross-out/*.ko; do
+            n=$(basename "$f")
+            case "$n" in
+              lkm4ctr-*)        p=01 ;;
+              devtmpfs_lkm-*)   p=02 ;;
+              macvlan-*)        p=03 ;;
+              ip6table_nat-*)   p=04 ;;
+              droid_lkm_pids-*) p=05 ;;
+              droid_lkm_cpu-*)  p=06 ;;
+              uart_guard-*)     p=07 ;;
+              vkms-*)           p=08 ;;
+              mali_nsfix-*)     p=09 ;;
+              *)                i=$((i + 1)); p="9$i" ;;
+            esac
+            cp "$f" "$MODS/$p-$n"
+          done
+          ls -la "$MODS"
+
+      - name: Build the cross initramfs
+        run: |
+          set -euxo pipefail
+          python3 "$GITHUB_WORKSPACE/scripts/mk_qemu_initramfs.py" \
+            --init "$GITHUB_WORKSPACE/qemu-out/init" \
+            --mods "$GITHUB_WORKSPACE/cross-mods" \
+            --out "$GITHUB_WORKSPACE/qemu-out/initramfs-cross.cpio.gz"
+
+      - name: Upload cross boot inputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-cross-${{ inputs.kmi }}
+          path: |
+            qemu-out/initramfs-cross.cpio.gz
+            cross-out/
+          if-no-files-found: warn
+
+  boot-cross:
+    name: Boot the cross-KMI modules under QEMU
+    needs: [build-image, build-cross]
+    if: ${{ inputs.cross_from != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download boot inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: qemu-${{ inputs.kmi }}
+          path: qemu-out
+
+      - name: Download cross boot inputs
+        uses: actions/download-artifact@v8
+        with:
+          name: qemu-cross-${{ inputs.kmi }}
+          path: cross
+
+      - name: Install QEMU
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm
+
+      - name: Boot
+        run: |
+          set -uo pipefail
+          cp cross/initramfs-cross.cpio.gz qemu-out/initramfs.cpio.gz
+          timeout --signal=KILL 240 qemu-system-aarch64 \
+            -M virt -cpu max -m 2048 -smp 2 -nographic -no-reboot \
+            -kernel qemu-out/Image \
+            -initrd qemu-out/initramfs.cpio.gz \
+            -append "console=ttyAMA0 rdinit=/init panic=1 loglevel=7" \
+            > qemu-cross-console.log 2>&1 || true
+          echo "=== console tail ==="
+          tail -n 160 qemu-cross-console.log
+
+      - name: Report module load results
+        run: |
+          set -uo pipefail
+          grep -aE 'RESULT|KPROBE|ABI-' qemu-cross-console.log | tr -d '\r' | head -60 || true
+          if ! grep -aq QEMU_SMOKE_DONE qemu-cross-console.log; then
+            echo "::error::跨 KMI 启动没有走到 QEMU_SMOKE_DONE / the cross-KMI boot never finished"
+            exit 1
+          fi
+
+      - name: Upload console log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qemu-cross-console-${{ inputs.kmi }}
+          path: qemu-cross-console.log
           if-no-files-found: warn
