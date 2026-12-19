@@ -647,7 +647,7 @@ if [ "$GPU_HAS_MALI" = "1" ]; then
             elif [ -f "$MODDIR/mali_nsfix_dryrun" ]; then
                 # 干跑：模块留在内核里但不挂钩，用来在没验证过的设备上先回答
                 # 「这里能不能生效」。判据看 nshf_active / nshf_probe_ok /
-                # nshf_layout_valid，见 extra/mali_nsfix/README.md。
+                # nshf_layout_valid，见 src/mali_nsfix/README.md。
                 if load_mod mali_nsfix "nshf_activate=0"; then
                     dlog "[INFO] mali_nsfix dry-run: ${M_MALI_DRYRUN_OK}"
                 fi
