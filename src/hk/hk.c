@@ -4,7 +4,9 @@
  */
 
 #include <linux/delay.h>
+#include <linux/kstrtox.h>
 #include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/printk.h>
 #include <linux/string.h>
 
@@ -19,6 +21,85 @@
 
 static struct hk_cfg g_cfg;
 static bool g_exiting;
+
+/*
+ * install-time addresses: service.sh reads /proc/kallsyms as root and passes
+ *   sym_addrs=init_task=0xffff...,ksys_unshare=0xffff...
+ * They are consulted before any probe-based lookup, so a kernel whose kprobes
+ * are blacklisted can still be served. Names are copied out of the parameter
+ * string, which the kernel keeps for the module's lifetime anyway, but a
+ * fixed-size copy keeps the lookup a plain strcmp.
+ */
+#define HK_EARLY_MAX 64
+#define HK_EARLY_NAME 48
+
+struct hk_early {
+	char name[HK_EARLY_NAME];
+	unsigned long addr;
+};
+
+static char *g_sym_addrs;
+module_param_named(sym_addrs, g_sym_addrs, charp, 0444);
+MODULE_PARM_DESC(sym_addrs, "install-time symbol addresses: name=0xaddr[,name=0xaddr]");
+
+static struct hk_early g_early[HK_EARLY_MAX];
+static int g_early_nr = -1;
+
+static void hk_parse_sym_addrs(void)
+{
+	const char *p;
+	int nr = 0;
+
+	g_early_nr = 0;
+	if (!g_sym_addrs)
+		return;
+	p = g_sym_addrs;
+	while (*p && nr < HK_EARLY_MAX) {
+		const char *eq = strchr(p, '=');
+		const char *end;
+		size_t n;
+		unsigned long v = 0;
+
+		if (!eq)
+			break;
+		end = strchr(eq + 1, ',');
+		if (!end)
+			end = eq + 1 + strlen(eq + 1);
+		n = (size_t)(eq - p);
+		if (n && n < HK_EARLY_NAME) {
+			char val[HK_EARLY_NAME];
+			size_t vl = (size_t)(end - (eq + 1));
+
+			memcpy(g_early[nr].name, p, n);
+			g_early[nr].name[n] = 0;
+			if (vl && vl < sizeof(val)) {
+				memcpy(val, eq + 1, vl);
+				val[vl] = 0;
+				if (kstrtoul(val, 0, &v))
+					v = 0;
+			}
+			if (v) {
+				g_early[nr].addr = v;
+				nr++;
+			}
+		}
+		p = (*end == ',') ? end + 1 : end;
+	}
+	g_early_nr = nr;
+	pr_info("[lkmhook] sym_addrs: %d address(es)\n", nr);
+}
+
+static unsigned long hk_early_lookup(const char *name)
+{
+	int i;
+
+	if (g_early_nr < 0)
+		hk_parse_sym_addrs();
+	for (i = 0; i < g_early_nr; i++)
+		if (!strcmp(g_early[i].name, name))
+			return g_early[i].addr;
+	return 0;
+}
 
 /*
  * the body of a function whose address was taken is named name$type on a clang cfi
@@ -119,6 +200,9 @@ __nocfi noinline unsigned long hk_resolve(const char *name)
 		if (addr && hk_ker_addr_ok(addr))
 			return addr;
 	}
+	addr = hk_early_lookup(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
 	addr = hk_resolve_cfi(name);
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;
@@ -149,6 +233,9 @@ __nocfi noinline unsigned long hk_resolve_data(const char *name)
 		if (addr && hk_ker_addr_ok(addr))
 			return addr;
 	}
+	addr = hk_early_lookup(name);
+	if (addr && hk_ker_addr_ok(addr))
+		return addr;
 	addr = hk_kallsyms(name);
 	if (addr && hk_ker_addr_ok(addr))
 		return addr;

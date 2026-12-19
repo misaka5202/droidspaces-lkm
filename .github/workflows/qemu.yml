@@ -242,7 +242,15 @@ jobs:
           # kprobe 覆盖探针最后加载（目标列表已编译进模块）。
           # The kprobe coverage probe loads last (the target list is compiled in).
           if [ -f /tmp/probe/kprobe_probe.ko ]; then
-            cp /tmp/probe/kprobe_probe.ko "$MODS/10-kprobe_probe.ko"
+            # 文件名冒号后的部分会作为模块参数传进去（scripts/qemu_init.c）。
+            # sym_addrs= 用来验证安装期符号表优先于所有探针路径：
+            # hk_fixture_symbol 在内核里根本不存在。
+            # The part after the colon in the file name becomes the module
+            # parameters (scripts/qemu_init.c). sym_addrs= proves the
+            # install-time table wins over every probe path: the name does
+            # not exist in the kernel.
+            cp /tmp/probe/kprobe_probe.ko \
+              "$MODS/10-kprobe_probe.ko:sym_addrs=hk_fixture_symbol=0xffff0000000abcde"
           fi
           # ABI 探针不依赖其它模块，最先加载。
           # The ABI probe depends on nothing, so it loads first.
@@ -351,6 +359,11 @@ jobs:
           # hk_resolve_data must resolve data symbols on every KMI
           if ! grep -qE 'KPROBE-DATA init_task=[1-9a-f][0-9a-f]+ cgroup_subsys=[1-9a-f][0-9a-f]+' kprobe-coverage.txt; then
             echo "::error::hk_resolve_data 没有解析出数据符号 / hk_resolve_data resolved no data symbol"
+            exit 1
+          fi
+          # sym_addrs= must be consulted before the probe-based paths
+          if ! grep -qE 'KPROBE-EARLY hk_fixture_symbol=ffff0000000abcde' kprobe-coverage.txt; then
+            echo "::error::安装期符号表没有生效 / the install-time symbol table was not used"
             exit 1
           fi
 

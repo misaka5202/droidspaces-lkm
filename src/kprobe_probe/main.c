@@ -201,6 +201,13 @@ static int __init probe_coverage_init(void)
 	pr_info("KPROBE-DATA init_task=%lx cgroup_subsys=%lx\n",
 		hk_resolve_data("init_task"),
 		hk_resolve_data("cgroup_subsys"));
+	/*
+	 * The install-time table (sym_addrs=) must win over every probe-based
+	 * path: the name below exists nowhere in the kernel, so a non-zero
+	 * answer can only have come from the parameter.
+	 */
+	pr_info("KPROBE-EARLY hk_fixture_symbol=%lx\n",
+		hk_resolve_data("hk_fixture_symbol"));
 
 	poc_run();
 	return 0;
