@@ -9,7 +9,7 @@ const PACK6 = 'https://github.com/misaka5202/droidspaces-anland6-rootfs';
 
 const ROUTES = ['auto', 'anland6', 'desktop5'];
 const MODULES = [
-  'lkm4ctr', 'droidspaces_core', 'macvlan', 'mali_nsfix', 'vkms'
+  'lkm4ctr', 'droidspaces_core', 'mali_nsfix', 'vkms'
 ];
 
 const $ = (id) => document.getElementById(id);

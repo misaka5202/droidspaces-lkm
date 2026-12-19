@@ -215,7 +215,6 @@ jobs:
             case "$n" in
               lkm4ctr-*)           p=01 ;;
               droidspaces_core-*)  p=02 ;;
-              macvlan-*)           p=03 ;;
               vkms-*)              p=08 ;;
               mali_nsfix-*)        p=09 ;;
               *)                   i=$((i + 1)); p="9$i" ;;
@@ -319,7 +318,7 @@ jobs:
           fi
           # 必需：所有 KMI 上都能加载的核心模块。
           # Required: the core modules that load on every KMI.
-          for m in lkm4ctr droidspaces_core macvlan; do
+          for m in lkm4ctr droidspaces_core; do
             # 内核日志会插进 init 的分行输出里，所以看 RESULT 行及其后两行，
             # 而不是要求 rc=0 ok 与 RESULT 在同一行。
             # Kernel log output interleaves with the init's multi-part line,
@@ -334,7 +333,7 @@ jobs:
           done
           # 仅记录：依赖内核配置或厂商符号（vkms 依赖 drm、mali_nsfix 依赖
           # 厂商 kbase），QEMU 的 GKI 内核缺它们不算回归。droidspaces_core 内的
-          # 组件（pids/cpu/uart_guard/devtmpfs/ip6nat）各自独立降级，模块整体
+          # 组件（pids/cpu/uart_guard/devtmpfs/ip6nat/macvlan）各自独立降级，模块整体
           # 加载成功不代表每个组件都初始化成功。
           # Informational only: these depend on kernel configuration or vendor
           # symbols, so a miss in QEMU is not a regression. Components inside
@@ -484,7 +483,6 @@ jobs:
             case "$n" in
               lkm4ctr-*)        p=01 ;;
               droidspaces_core-*) p=02 ;;
-              macvlan-*)        p=03 ;;
               vkms-*)           p=08 ;;
               mali_nsfix-*)     p=09 ;;
               *)                i=$((i + 1)); p="9$i" ;;
@@ -563,7 +561,7 @@ jobs:
           fi
           # QEMU_SMOKE_DONE 只说明脚本跑完；核心模块必须真的加载成功。
           # QEMU_SMOKE_DONE only means the script ran; the core modules must load.
-          for m in lkm4ctr droidspaces_core macvlan; do
+          for m in lkm4ctr droidspaces_core; do
             line=$(grep -aA2 -E "RESULT [0-9]+-${m}-" qemu-cross-console.log | head -3 | tr -d '\r' \
               | awk 'NR > 1 && /^RESULT/ { exit } { print }')
             echo "$m: $(echo "$line" | head -1)"

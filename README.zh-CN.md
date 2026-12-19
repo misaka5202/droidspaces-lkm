@@ -40,16 +40,15 @@
 | 模块 | 作用 | 补齐的 CONFIG | 开机自启 |
 |------|------|---------------|:---:|
 | `lkm4ctr.ko` | 命名空间核心 | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` | ✅ |
-| `droidspaces_core.ko` | 共享核心：`devtmpfs`（文件系统注册）、`ip6nat`（IPv6 NAT）、`pids` + `cpu`（cgroup 限额仿真）、`uart_guard`（tty 属性保护） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） | ✅ |
-| `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` | ✅ |
+| `droidspaces_core.ko` | 共享核心：`devtmpfs`（文件系统注册）、`ip6nat`（IPv6 NAT）、`macvlan`（容器独立局域网 IP）、`pids` + `cpu`（cgroup 限额仿真）、`uart_guard`（tty 属性保护） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `MACVLAN` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） | ✅ |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） | ⭕ |
 | `mali_nsfix.ko` | 重定向 `mali_kbase` 的 pid 查找，使 GPU context 能在 PID 命名空间内创建 | 无（补驱动的一处假设，见[它的说明](src/mali_nsfix/README.zh-CN.md)） | 🔵 |
 
 自动加载标记：✅ 开机加载 · 🔵 仅 Mali 平台开机加载 · ⭕ 默认不加载，
 需在模块目录创建 `enable_vkms` 才装。
 
-**五个里有四个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
-`droidspaces_core` 把补充组件（`devtmpfs`、`ip6nat`、`pids`、`cpu`、`uart_guard`）
+**四个里有三个开机加载**（带平台条件，见下），`vkms` 是例外、需要显式开启。
+`droidspaces_core` 把补充组件（`devtmpfs`、`ip6nat`、`macvlan`、`pids`、`cpu`、`uart_guard`）
 合并成一个模块：每个组件独立初始化，单个失败只记警告并跳过，不会拖垮其余组件。
 想少加载几个模块，用 WebUI 的**模块**页逐模块开关（写入 `ko_switch`，见
 1.2 节）；或在模块目录放 `disable_pids` / `disable_cpu` /
@@ -143,10 +142,10 @@ droidspaces_core=0
 行，重启后据此确认实际生效状态。
 
 合并进同一模块（`droidspaces_core`）的组件还能逐个关掉：把逗号分隔的组件名
-（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`）写进
+（`pids`、`cpu`、`uart_guard`、`devtmpfs`、`ip6nat`、`macvlan`）写进
 `/data/adb/modules/droidspaces_lkm/component_blacklist`，`service.sh` 会把它作为
 `component_blacklist=` 参数传给模块，同时把旧的 `devtmpfs_lkm=0` /
-`ip6table_nat=0` / `droid_lkm_cg=0` 开关键以及 `disable_pids` / `disable_cpu` /
+`ip6table_nat=0` / `droid_lkm_cg=0` / `macvlan=0` 开关键以及 `disable_pids` / `disable_cpu` /
 `disable_uart_guard` 文件映射到该黑名单。文件不存在或为空时全部组件启用；
 某个组件初始化失败只会被跳过并记一条警告，不会拖垮整个模块。
 
@@ -210,7 +209,6 @@ updateJson=https://cdn.jsdelivr.net/gh/misaka5202/droidspaces-lkm@master/update.
 ```sh
 insmod lkm4ctr-<kmi>.ko
 insmod droidspaces_core-<kmi>.ko devtmpfs_probe=2
-insmod macvlan-<kmi>.ko
 insmod vkms-<kmi>.ko
 ```
 
@@ -722,7 +720,7 @@ src/
 | 组件 | 来源 | 许可证 |
 |------|------|--------|
 | `lkm4ctr`（`vendor/` + `glue/`） | [cyanmint/lkm4ctr](https://github.com/cyanmint/lkm4ctr) | 见其 `copying.txt`；`vendor/kernel/` 源自 Linux，**GPL-2.0-only** |
-| `devtmpfs_lkm` / `macvlan` / `ip6table_nat` | [ai-luo2006/droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | GPL-2.0 |
+| `devtmpfs_lkm` / `ip6table_nat` / `macvlan`（在 `droidspaces_core` 内） | [ai-luo2006/droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | GPL-2.0 |
 | `droidspaces_core`（`pids` / `cpu` / `uart_guard`） | pids 控制器的同项目 Plan B 移植 + 原创的时间片 CPU 配额 | GPL-2.0 |
 | `src/hk/` | [Dere3046/HooKern](https://github.com/Dere3046/HooKern) —— 内核 hook 库，做了适配 | GPL-2.0 |
 | `uart_guard` | 原创 | GPL-2.0 |

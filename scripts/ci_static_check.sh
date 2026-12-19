@@ -191,21 +191,28 @@ _kot=$(mktemp -d 2>/dev/null) || die "mktemp -d 不可用"
 _dlog_stub='dlog(){ :; }; M_KO_OFF_SWITCH=x; M_KO_ON_SWITCH=x; M_KO_OFF_LEGACY=x; M_KO_OV_ROUTE=x; M_KO_UNKNOWN=x; M_KO_BADVAL=x; M_KO_NOEQ=x'
 
 # 9a) 文件不存在 -> 所有模块走默认（ko_switch_val 返回空，ko_gate 返回 0=加载）
-_r=$(DSL_KO_SWITCH="$_kot/absent" sh -c "$_dlog_stub; . '$_koh'; printf '[%s]' \"\$(ko_switch_val macvlan)\"; ko_gate macvlan '' >/dev/null && echo GATE=load || echo GATE=skip" 2>&1)
+_r=$(DSL_KO_SWITCH="$_kot/absent" sh -c "$_dlog_stub; . '$_koh'; printf '[%s]' \"\$(ko_switch_val vkms)\"; ko_gate vkms '' >/dev/null && echo GATE=load || echo GATE=skip" 2>&1)
 printf '%s\n' "$_r" | grep -q '\[\]GATE=load' \
     || die "ko_switch 文件缺失时应走默认加载（期望 []GATE=load，得到: $_r）"
 
 # 9b) 显式 0 -> ko_gate 跳过；显式 1 -> 加载
-printf '%s\n' 'macvlan=0' 'vkms=1' > "$_kot/switch"
-_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; printf 'mv=%s ' \"\$(ko_switch_val macvlan)\"; printf 'vk=%s ' \"\$(ko_switch_val vkms)\"; ko_gate macvlan '' >/dev/null && printf 'A=load ' || printf 'A=skip '; ko_gate vkms '' >/dev/null && printf 'B=load' || printf 'B=skip'" 2>&1)
-printf '%s\n' "$_r" | grep -q 'mv=0 vk=1 A=skip B=load' \
-    || die "显式 0/1 判定不对（期望 mv=0 vk=1 A=skip B=load，得到: $_r）"
+printf '%s\n' 'vkms=0' 'mali_nsfix=1' > "$_kot/switch"
+_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; printf 'vk=%s ' \"\$(ko_switch_val vkms)\"; printf 'mn=%s ' \"\$(ko_switch_val mali_nsfix)\"; ko_gate vkms '' >/dev/null && printf 'A=load ' || printf 'A=skip '; ko_gate mali_nsfix '' >/dev/null && printf 'B=load' || printf 'B=skip'" 2>&1)
+printf '%s\n' "$_r" | grep -q 'vk=0 mn=1 A=skip B=load' \
+    || die "显式 0/1 判定不对（期望 vk=0 mn=1 A=skip B=load，得到: $_r）"
 
 # 9c) 畸形行：无 = 行、非法值、未知模块名 -> 被忽略，合法键仍正确
-printf '%s\n' 'oops-no-equals' 'macvlan=maybe' 'frobnicate=1' 'vkms=1' > "$_kot/switch"
-_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; printf 'mv=%s vk=%s' \"\$(ko_switch_val macvlan)\" \"\$(ko_switch_val vkms)\"" 2>&1)
-printf '%s\n' "$_r" | grep -q 'mv= vk=1' \
-    || die "畸形行处理不对：非法 macvlan 值应忽略(空)、合法 vkms=1 应生效（期望 mv= vk=1，得到: $_r）"
+printf '%s\n' 'oops-no-equals' 'vkms=maybe' 'frobnicate=1' 'mali_nsfix=1' > "$_kot/switch"
+_r=$(DSL_KO_SWITCH="$_kot/switch" sh -c "$_dlog_stub; . '$_koh'; printf 'vk=%s mn=%s' \"\$(ko_switch_val vkms)\" \"\$(ko_switch_val mali_nsfix)\"" 2>&1)
+printf '%s\n' "$_r" | grep -q 'vk= mn=1' \
+    || die "畸形行处理不对：非法 vkms 值应忽略(空)、合法 mali_nsfix=1 应生效（期望 vk= mn=1，得到: $_r）"
+
+# 9c2) macvlan 现在是 droidspaces_core 的组件：旧键 macvlan=0 仍可被读取，
+#      由 service.sh 汇总进 component_blacklist，不再是独立模块也不报未知。
+printf '%s\n' 'macvlan=0' > "$_kot/legacy-mv"
+_r=$(DSL_KO_SWITCH="$_kot/legacy-mv" sh -c "$_dlog_stub; . '$_koh'; printf 'mv=%s' \"\$(ko_switch_val macvlan)\"" 2>&1)
+printf '%s\n' "$_r" | grep -q 'mv=0' \
+    || die "旧键 macvlan=0 应仍可读（期望 mv=0，得到: $_r）"
 
 # 9d) 旧 disable_* 文件兼容：ko_switch 无该键时，旧文件存在 -> 跳过；
 #     ko_switch 显式 1 时，旧文件存在 -> 仍加载（ko_switch 优先）

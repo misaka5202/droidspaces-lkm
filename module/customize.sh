@@ -45,7 +45,7 @@ case "$major" in
     *)    ui_print "! ${M_KERNEL_UNSUPPORTED}: ${major:-?}" ;;
 esac
 
-ui_print "- ${M_COMPONENTS}: lkm4ctr / droidspaces_core / macvlan / vkms / mali_nsfix"
+ui_print "- ${M_COMPONENTS}: lkm4ctr / droidspaces_core / vkms / mali_nsfix"
 ui_print "-                droidspaces_core: pids / cpu / uart_guard / devtmpfs / ip6nat"
 ui_print "- ${M_LOAD_STAGE}"
 
@@ -204,7 +204,7 @@ if [ -n "$INSTALL_KMI" ] && [ -d "$MODPATH/ko" ]; then
     LKM_DIR="$MODPATH/lkm"
     rm -rf "$LKM_DIR"
     mkdir -p "$LKM_DIR"
-    for _m in lkm4ctr droidspaces_core macvlan mali_nsfix vkms; do
+    for _m in lkm4ctr droidspaces_core mali_nsfix vkms; do
         _src="$MODPATH/ko/$_m-$INSTALL_KMI.ko"
         [ -f "$_src" ] && cp "$_src" "$LKM_DIR/"
     done

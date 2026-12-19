@@ -32,9 +32,11 @@ documented there as well.
 - `src/core/`: `droidspaces_core.ko`, one module built from `src/core/`,
   `src/cgrouplimits/`, `src/devtmpfs_lkm/` and `src/net_ip6nat/` with
   `-DDROID_COMPONENT_BUILD`. It carries `pids`, `cpu`, `uart_guard`,
-  `devtmpfs` and `ip6nat` as independently degrading components; the shared
-  `hk` engine is initialized once in `core_main.c`. `lkm4ctr`, `macvlan`,
-  `vkms` and `mali_nsfix` remain separate modules for now (P7 step 1).
+  `devtmpfs`, `ip6nat` and `macvlan` (copied from the kernel tree and
+  rewritten by `scripts/patch_macvlan.py`) as independently degrading
+  components; the shared `hk` engine is initialized once in `core_main.c`.
+  `lkm4ctr`, `vkms` and `mali_nsfix` remain separate modules for now
+  (P7 step 2).
 - `qemu.yml` gates for the ABI summary line, the kprobe data resolution (`KPROBE-DATA`) and the instruction-decoding fallback.
 
 ### Changed
@@ -48,10 +50,10 @@ documented there as well.
   `lkm/lkmloader`, then `insmod`. A failure is reported but never fatal:
   `service.sh` retries at boot.
 - `service.sh` loads `droidspaces_core` with `devtmpfs_probe=2` after `lkm4ctr`
-  and maps the legacy `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` switch
-  keys and `disable_pids` / `disable_cpu` / `disable_uart_guard` files onto
-  `component_blacklist`. QEMU's required module set is now `lkm4ctr`,
-  `droidspaces_core` and `macvlan`.
+  and maps the legacy `devtmpfs_lkm` / `ip6table_nat` / `droid_lkm_cg` /
+  `macvlan` switch keys and `disable_pids` / `disable_cpu` /
+  `disable_uart_guard` files onto `component_blacklist`. QEMU's required
+  module set is now `lkm4ctr` and `droidspaces_core`.
 - Packaging enforces the size gates: one KMI's compressed set ≤ 2 MB and the
   combined package ≤ 15 MB.
 
@@ -60,6 +62,9 @@ documented there as well.
 - `extra/kallrecon/` (superseded by `src/hk`), the unreferenced `src/port*` trees, `scripts/gen_makefile.sh` and `scripts/phase7_eval.py`.
 - `prebuilt/devtmpfs_lkm.ko`: the last checked-in `.ko`; every module now comes from the build.
 - `uart_guard` as a standalone module: it is a component of `droidspaces_core` now.
+- `macvlan` as a standalone module: its source is copied from the kernel tree
+  into the `droidspaces_core` build now, and the legacy `macvlan=0` switch key
+  maps onto `component_blacklist`.
 - The standalone `devtmpfs_lkm`, `ip6table_nat` and `droid_lkm_cg` build targets
   and Makefiles: their sources are built into `droidspaces_core.ko` now; their
   `src/` directories remain as component sources.

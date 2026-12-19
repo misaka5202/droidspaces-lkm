@@ -97,13 +97,12 @@ Android 侧
 └── /run/display.sock        anland socket（5.x 才有）
 ```
 
-### 3.1 droidspaces-lkm 的 5 个模块
+### 3.1 droidspaces-lkm 的 4 个模块
 
 | 模块 | 作用 | 补齐的 CONFIG |
 |---|---|---|
 | `lkm4ctr.ko` | 命名空间核心 | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
-| `droidspaces_core.ko` | 共享核心：`devtmpfs`、IPv6 NAT（`ip6nat`）、pids/CPU 限额仿真（`pids` / `cpu`）、tty 属性保护（`uart_guard`） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） |
-| `macvlan.ko` | 容器独立局域网 IP | `MACVLAN` |
+| `droidspaces_core.ko` | 共享核心：`devtmpfs`、IPv6 NAT（`ip6nat`）、容器独立局域网 IP（`macvlan`）、pids/CPU 限额仿真（`pids` / `cpu`）、tty 属性保护（`uart_guard`） | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `MACVLAN` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / 无（tty 保护） |
 | `vkms.ko` | 虚拟 DRM 设备，提供 render node | `DRM_VKMS`（含 `DRIVER_RENDER` 补丁） |
 | `mali_nsfix.ko` | 修复 `mali_kbase` 在 PID 命名空间里的 PID 查找 | 无（补驱动的一处假设） |
 
@@ -144,7 +143,6 @@ getprop ro.board.first_api_level    # 出厂 API level，OTA 不会改它
 ```
 [OK]   lkm4ctr  (lkm4ctr-android14-6.1.ko)
 [OK]   droidspaces_core  (droidspaces_core-android14-6.1.ko) devtmpfs_probe=2
-[OK]   macvlan  (macvlan-android14-6.1.ko)
 [OK]   vkms  (vkms-android14-6.1.ko)
 [OK] PID namespace
 [OK] IPC namespace

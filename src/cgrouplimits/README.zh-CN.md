@@ -130,11 +130,11 @@ window reset, SIGCONT
 
 ## 加载
 
-两者都是 `droidspaces_core.ko` 的组件。只测限流时，用黑名单跳掉 devtmpfs 与
-IPv6 NAT 组件：
+两者都是 `droidspaces_core.ko` 的组件。只测限流时，用黑名单跳掉 devtmpfs、
+IPv6 NAT 与 macvlan 组件：
 
 ```bash
-su -c 'insmod /data/local/tmp/droidspaces_core.ko devtmpfs_probe=2 component_blacklist=devtmpfs,ip6nat'
+su -c 'insmod /data/local/tmp/droidspaces_core.ko devtmpfs_probe=2 component_blacklist=devtmpfs,ip6nat,macvlan'
 
 # 卸载（先停止容器）
 su -c 'rmmod droidspaces_core'
@@ -147,7 +147,8 @@ su -c 'rmmod droidspaces_core'
 ## 构建
 
 `scripts/build_modules.sh <KMI> <KDIR> <WORKSPACE> <OUT>` 会把 `src/core/`、
-`src/cgrouplimits/`、`src/devtmpfs_lkm/`、`src/net_ip6nat/` 与 `src/hk/` 铺到同一个
+`src/cgrouplimits/`、`src/devtmpfs_lkm/`、`src/net_ip6nat/`、内核树的
+`drivers/net/macvlan.c`（由 `scripts/patch_macvlan.py` 改写）与 `src/hk/` 铺到同一个
 目录，构建 `droidspaces_core-<KMI>.ko`。
 
 ## 文件

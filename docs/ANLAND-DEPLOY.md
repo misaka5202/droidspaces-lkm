@@ -104,13 +104,12 @@ Inside the container (Droidspaces)
 └── /run/display.sock        anland socket (5.x only)
 ```
 
-### 3.1 The 5 droidspaces-lkm modules
+### 3.1 The 4 droidspaces-lkm modules
 
 | Module | Purpose | CONFIG it stands in for |
 |---|---|---|
 | `lkm4ctr.ko` | namespace core | `PID_NS` / `UTS_NS` / `IPC_NS` / `SYSVIPC` / `POSIX_MQUEUE` |
-| `droidspaces_core.ko` | shared core: `devtmpfs`, IPv6 NAT (`ip6nat`), pids/CPU limit emulation (`pids` / `cpu`), tty attribute guard (`uart_guard`) | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / none (tty guard) |
-| `macvlan.ko` | per-container LAN IP | `MACVLAN` |
+| `droidspaces_core.ko` | shared core: `devtmpfs`, IPv6 NAT (`ip6nat`), per-container LAN IP (`macvlan`), pids/CPU limit emulation (`pids` / `cpu`), tty attribute guard (`uart_guard`) | `DEVTMPFS` / `IP6_NF_NAT` / `IP6_NF_TARGET_MASQUERADE` / `MACVLAN` / `CGROUP_PIDS` / `CFS_BANDWIDTH` / none (tty guard) |
 | `vkms.ko` | virtual DRM device, provides the render node | `DRM_VKMS` (with the `DRIVER_RENDER` patch) |
 | `mali_nsfix.ko` | fixes `mali_kbase`'s PID lookup inside a PID namespace | none (fixes a driver assumption) |
 
@@ -154,7 +153,6 @@ The boot log lives at **`/data/adb/droidspaces_lkm.log`** (not the old
 ```
 [OK]   lkm4ctr  (lkm4ctr-android14-6.1.ko)
 [OK]   droidspaces_core  (droidspaces_core-android14-6.1.ko) devtmpfs_probe=2
-[OK]   macvlan  (macvlan-android14-6.1.ko)
 [OK]   vkms  (vkms-android14-6.1.ko)
 [OK] PID namespace
 [OK] IPC namespace

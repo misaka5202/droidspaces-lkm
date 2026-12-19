@@ -3,7 +3,7 @@
 #
 # 核心原则: 每个 KMI 用**它自己内核树里的**驱动源码。
 #
-#   vkms / macvlan 都是内核树里的普通驱动文件, 它们的 API 随内核版本变化
+#   vkms 是内核树里的普通驱动文件, macvlan 从内核树复制后并入 core, API 随内核版本变化
 #   (net_device 的字段、drm_gem_shmem 的接口、drmm_ 系列的引入时间...)。
 #   拿 6.1 的副本去编 5.10 必然缺字段。DDK 的 kdir 是完整内核源码树,
 #   直接用它 drivers/ 下的源码, 天然匹配该版本。
@@ -241,40 +241,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 3) macvlan —— 内核树里的源码
-# ---------------------------------------------------------------------------
-log "=== macvlan @ $KMI ==="
-DST=/tmp/mod-macvlan
-rm -rf "$DST"; mkdir -p "$DST"
-if [ -n "$KSRC" ] && [ -f "$KSRC/drivers/net/macvlan.c" ]; then
-    # 只复制 .c, 不复制头文件: macvlan.c 用的是 #include <linux/if_macvlan.h>,
-    # 那个头必须从内核树的 include 路径解析。把副本塞进模块目录反而会因为它
-    # 自己内部又 include 别的东西而失败 (表现为 "No such file or directory")
-    cp "$KSRC/drivers/net/macvlan.c" "$DST/"
-    # [TRIM] 去掉三个在部分厂商内核上不导出的符号依赖：
-    #   ndo_dflt_fdb_dump  删掉赋值（NULL 时 rtnl_fdb_dump 本来就会回退到它）
-    #   __netif_rx         → netif_rx（同一条收包路径，后者所有内核都导出）
-    #   ip_check_defrag    → 恒等内联，跳过分片重组（唯一有语义损失的替换）
-    # 依据与取舍写在 scripts/patch_macvlan.py 的头注释里。
-    if [ -f "$WS/scripts/patch_macvlan.py" ]; then
-        python3 "$WS/scripts/patch_macvlan.py" "$DST/macvlan.c" || \
-            warn "$(printf "$B_MACVLAN_REWRITE" "$KMI")"
-    fi
-    gen_makefile "$DST" macvlan "-DCONFIG_MACVLAN=1"
-    if make -C "$KDIR" M="$DST" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
-        cp "$DST/macvlan.ko" "$OUT/macvlan-$KMI.ko" && log "  [OK]"
-    else
-        warn "macvlan @ $KMI"
-    fi
-else
-    warn "$(printf "$B_MACVLAN_NO_SRC" "$KMI")"
-fi
-
-# ---------------------------------------------------------------------------
 # 4) droidspaces_core —— 仓库内组件合并成一个模块
 #
 # 一次装载、一份 hk 引擎、一个 vermagic。组件表：
-#   pids / cpu / uart_guard / devtmpfs / ip6nat
+#   pids / cpu / uart_guard / devtmpfs / ip6nat / macvlan
 # 每个组件独立 init，失败只降级；component_blacklist=pids,cpu 可在装载时
 # 跳过指定组件。源码平铺到 stage 目录：kbuild 的 M= 只认模块目录内的对象，
 # 头文件里的 -include 也依赖它们与 .c 同目录。
@@ -289,6 +259,17 @@ for d in core cgrouplimits devtmpfs_lkm net_ip6nat; do
 done
 cp "$WS/src/core/Makefile" "$DST/Makefile"
 cp -r "$WS/src/hk" "$DST/hk"
+# macvlan is taken from the matching kernel tree, rewritten for vendor
+# kernels and built as a component of droidspaces_core.
+if [ -n "$KSRC" ] && [ -f "$KSRC/drivers/net/macvlan.c" ]; then
+    cp "$KSRC/drivers/net/macvlan.c" "$DST/"
+    if [ -f "$WS/scripts/patch_macvlan.py" ]; then
+        python3 "$WS/scripts/patch_macvlan.py" "$DST/macvlan.c" || \
+            warn "$(printf "$B_MACVLAN_REWRITE" "$KMI")"
+    fi
+else
+    warn "$(printf "$B_MACVLAN_NO_SRC" "$KMI")"
+fi
 if make -C "$KDIR" M="$DST" KCFLAGS="$GUARD_CFLAGS" modules -j"$NPROC"; then
     if [ -f "$DST/droidspaces_core.ko" ]; then
         cp "$DST/droidspaces_core.ko" "$OUT/droidspaces_core-$KMI.ko"
@@ -541,7 +522,7 @@ fi
   # 所以这里明确点名缺失项并返回非 0：宁可这一格红，也不要发出残缺的包。
   # ---------------------------------------------------------------------
   missing=""
-  for want in lkm4ctr droidspaces_core macvlan vkms; do
+  for want in lkm4ctr droidspaces_core vkms; do
       [ -f "$OUT/$want-$KMI.ko" ] || missing="$missing $want"
   done
   if [ -n "$missing" ]; then

@@ -321,6 +321,70 @@ bool __nocfi netdev_is_rx_handler_busy(struct net_device *dev)
     elif not m:
         done.append("⚠ 找不到 macvlan_init_module")
 
+# ---------------------------------------------------------------------------
+# 7. droidspaces_core component build support
+#
+# In the merged module macvlan.c is one object of droidspaces_core.ko:
+#   - drop __init/__exit so the component table can call the init/exit pair
+#     from .text (modpost rejects .text -> .init.text references);
+#   - hide module_init/module_exit behind the standalone branch and expose
+#     droid_macvlan_component_init/exit instead;
+#   - core_main.c owns MODULE_LICENSE/DESCRIPTION/AUTHOR.
+# ---------------------------------------------------------------------------
+if "DROID_COMPONENT_BUILD" not in s:
+    import re as _re
+    _changed = 0
+    for _old, _mid in (
+        ("static int __init macvlan_init_module(void)",
+         "int macvlan_init_module(void)"),
+        ("static void __exit macvlan_exit_module(void)",
+         "void macvlan_exit_module(void)"),
+    ):
+        if _old in s:
+            _new = ("#ifdef DROID_COMPONENT_BUILD\n" + _mid +
+                    "\n#else\n" + _old + "\n#endif")
+            s = s.replace(_old, _new, 1)
+            _changed += 1
+
+    if ("module_init(macvlan_init_module);" in s and
+            "module_exit(macvlan_exit_module);" in s):
+        _block = (
+            "#ifdef DROID_COMPONENT_BUILD\n"
+            "int droid_macvlan_component_init(void)\n"
+            "{\n"
+            "\treturn macvlan_init_module();\n"
+            "}\n\n"
+            "void droid_macvlan_component_exit(void)\n"
+            "{\n"
+            "\tmacvlan_exit_module();\n"
+            "}\n"
+            "#else\n"
+            "module_init(macvlan_init_module);\n"
+            "module_exit(macvlan_exit_module);\n"
+            "#endif"
+        )
+        s, _n = _re.subn(
+            r"module_init\(macvlan_init_module\);\s*\nmodule_exit\(macvlan_exit_module\);",
+            lambda _m: _block, s, count=1)
+        _changed += _n
+
+    _outl = []
+    _in_meta = False
+    for _ln in s.split("\n"):
+        _is_meta = bool(_re.match(r"^MODULE_(LICENSE|DESCRIPTION|AUTHOR)\(", _ln))
+        if _is_meta and not _in_meta:
+            _outl.append("#ifndef DROID_COMPONENT_BUILD")
+            _in_meta = True
+        elif not _is_meta and _in_meta:
+            _outl.append("#endif")
+            _in_meta = False
+        _outl.append(_ln)
+    if _in_meta:
+        _outl.append("#endif")
+    s = "\n".join(_outl)
+    if _changed:
+        done.append("DROID_COMPONENT_BUILD 组件入口与模块宏隔离")
+
 if s != orig:
     p.write_text(s, encoding="utf-8", errors="surrogateescape")
 

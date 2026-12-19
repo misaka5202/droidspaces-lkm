@@ -21,6 +21,8 @@ int droid_devtmpfs_component_init(void);
 void droid_devtmpfs_component_exit(void);
 int droid_ip6nat_component_init(void);
 void droid_ip6nat_component_exit(void);
+int droid_macvlan_component_init(void);
+void droid_macvlan_component_exit(void);
 int droid_pids_component_init(void);
 void droid_pids_component_exit(void);
 int droid_cpu_component_init(void);
@@ -34,6 +36,7 @@ static const struct droid_component droid_core_components[] = {
 	{ "uart_guard", droid_uart_guard_component_init, droid_uart_guard_component_exit },
 	{ "devtmpfs",   droid_devtmpfs_component_init,   droid_devtmpfs_component_exit   },
 	{ "ip6nat",     droid_ip6nat_component_init,     droid_ip6nat_component_exit     },
+	{ "macvlan",    droid_macvlan_component_init,    droid_macvlan_component_exit    },
 };
 
 static int __init droid_core_init(void)
@@ -54,5 +57,5 @@ module_init(droid_core_init);
 module_exit(droid_core_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Droidspaces core components: pids, cpu, uart_guard, devtmpfs, ip6nat");
+MODULE_DESCRIPTION("Droidspaces core components: pids, cpu, uart_guard, devtmpfs, ip6nat, macvlan");
 MODULE_AUTHOR("misaka5202");
