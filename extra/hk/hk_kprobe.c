@@ -61,11 +61,11 @@ static __nocfi int call_register_kprobe(struct kprobe *p)
 	 * register_kprobe is exported GPL: ask the export table instead and
 	 * hold the module reference only for the call
 	 */
-	fn = (register_kprobe_fn)symbol_get("register_kprobe");
+	fn = (register_kprobe_fn)__symbol_get("register_kprobe");
 	if (!fn)
 		return -ENODATA;
 	ret = fn(p);
-	symbol_put("register_kprobe");
+	__symbol_put("register_kprobe");
 	return ret;
 }
 
@@ -78,11 +78,11 @@ static __nocfi int call_unregister_kprobe(struct kprobe *p)
 		fn(p);
 		return 0;
 	}
-	fn = (unregister_kprobe_fn)symbol_get("unregister_kprobe");
+	fn = (unregister_kprobe_fn)__symbol_get("unregister_kprobe");
 	if (!fn)
 		return -ENODATA;
 	fn(p);
-	symbol_put("unregister_kprobe");
+	__symbol_put("unregister_kprobe");
 	return 0;
 }
 
