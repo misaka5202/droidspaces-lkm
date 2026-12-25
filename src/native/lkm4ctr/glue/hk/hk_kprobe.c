@@ -17,8 +17,6 @@
 #include "hk.h"
 #include "hk_kprobe.h"
 
-typedef int (*register_kprobe_fn)(struct kprobe *p);
-typedef void (*unregister_kprobe_fn)(struct kprobe *p);
 typedef bool (*within_blacklist_fn)(unsigned long addr);
 typedef int (*core_text_fn)(unsigned long addr);
 typedef bool (*module_text_fn)(unsigned long addr);
@@ -47,25 +45,73 @@ static size_t g_blacklist_count;
 static bool g_blacklist_cleared;
 static DEFINE_MUTEX(g_blacklist_lock);
 
+/*
+ * Call the exported API directly. hk_kprobe_lookup() is the bootstrap that
+ * needs register_kprobe before any resolver exists, so this path cannot go
+ * through hk_resolve() (it re-enters here and refuses while busy).
+ *
+ * __symbol_get()/__symbol_put() are not exported by every vendor kernel
+ * (e.g. Qualcomm 6.1.138), and referencing them made droidspaces_core fail to
+ * load with "Unknown symbol __symbol_get". Both functions are GPL-exported on
+ * GKI kernels and already called directly by uart_guard.c, so they add no new
+ * load-time dependency.
+ */
 static __nocfi int call_register_kprobe(struct kprobe *p)
 {
-	register_kprobe_fn fn;
-
-	fn = (register_kprobe_fn)hk_resolve("register_kprobe");
-	if (!fn)
-		return -ENODATA;
-	return fn(p);
+	return register_kprobe(p);
 }
 
 static __nocfi int call_unregister_kprobe(struct kprobe *p)
 {
-	unregister_kprobe_fn fn;
-
-	fn = (unregister_kprobe_fn)hk_resolve("unregister_kprobe");
-	if (!fn)
-		return -ENODATA;
-	fn(p);
+	unregister_kprobe(p);
 	return 0;
+}
+
+/*
+ * Third resolution path: ask the kernel's own table walker.
+ *
+ * register_kprobe() resolves kp.symbol_name through the kernel's kallsyms
+ * code, so a throw-away probe finds a symbol that is neither exported nor
+ * reachable through our own walk. The probe is unregistered before the address
+ * is handed out.
+ *
+ * The busy flag stops recursion: resolving "register_kprobe" itself goes
+ * through hk_resolve, which would ask this function again. An atomic caller is
+ * refused because registering a probe may sleep.
+ */
+static bool g_lookup_busy;
+
+unsigned long hk_kprobe_lookup(const char *name)
+{
+	struct kprobe kp;
+	unsigned long addr = 0;
+	int ret;
+
+	if (!name || !*name)
+		return 0;
+	/*
+	 * Give up on nesting or concurrency: callers do not cache failures (see hk_kallsyms),
+	 * so the next call retries and this path is not disabled for good
+	 */
+	if (g_lookup_busy)
+		return 0;
+	if (in_interrupt() || irqs_disabled())
+		return 0;
+	g_lookup_busy = true;
+	memset(&kp, 0, sizeof(kp));
+	kp.symbol_name = name;
+	ret = call_register_kprobe(&kp);
+	/*
+	 * kp.addr is set by kprobe_addr() before any address gate runs, so a
+	 * refused registration still leaves the resolved address behind - that
+	 * is how a data symbol (not kernel text) is resolved here. The probe is
+	 * only a lookup vehicle; unregister it when it was actually placed.
+	 */
+	addr = (unsigned long)kp.addr;
+	if (!ret)
+		call_unregister_kprobe(&kp);
+	g_lookup_busy = false;
+	return addr;
 }
 
 static __nocfi bool call_within_blacklist(unsigned long addr)

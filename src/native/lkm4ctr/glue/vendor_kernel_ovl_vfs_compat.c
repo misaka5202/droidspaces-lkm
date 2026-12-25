@@ -420,26 +420,11 @@ ino_t __nocfi d_parent_ino(struct dentry *dentry)
 #endif /* >= 6.12 */
 
 /*
- * generic_read_dir - same-name forwarding definition, not a #define alias.
- *
- * The #define form works for direct calls but not where the name is taken as a
- * function address: overlayfs puts it in a struct file_operations initialiser
- * (".read = generic_read_dir"), and (*vns_ovl_vfsc_generic_read_dir) is not a
- * compile-time constant there. A real function with the kernel's own name is
- * addressable and callable both ways.
- *
- * Signature matches the kernel's (fs.h):
- *   ssize_t generic_read_dir(struct file *, char __user *, size_t, loff_t *);
- * It is the legacy read() entry that always returns -EISDIR, not the
- * iterate_shared() form -- getting that wrong is what CI #47 caught.
+ * generic_read_dir is now defined in droid_trim_symbols.c (compiled WITH
+ * strict -fsanitize=kcfi + __nocfi) so it carries the incoming kCFI type
+ * hash matching vmlinux's file_operations.read while forwarding through
+ * vns_ovl_vfsc_generic_read_dir.
  */
-ssize_t __nocfi generic_read_dir(struct file *filp, char __user *buf,
-				 size_t count, loff_t *ppos)
-{
-	if (!vns_ovl_vfsc_generic_read_dir)
-		return -EIO;
-	return vns_ovl_vfsc_generic_read_dir(filp, buf, count, ppos);
-}
 
 
 static unsigned int vns_ovl_resolve_failed;

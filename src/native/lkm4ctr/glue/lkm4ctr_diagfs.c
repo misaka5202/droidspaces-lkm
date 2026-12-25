@@ -336,12 +336,15 @@ typedef struct dentry *(*lkm4ctr_simple_lookup_t)(struct inode *dir,
  * underlying resource has been torn down.
  */
 typedef int (*lkm4ctr_simple_unlink_t)(struct inode *dir, struct dentry *dentry);
+typedef void (*lkm4ctr_d_set_d_op_t)(struct dentry *dentry,
+				     const struct dentry_operations *op);
 
 static lkm4ctr_kill_litter_super_t lkm4ctr_kill_litter_super_fn;
 static lkm4ctr_generic_shutdown_super_t lkm4ctr_generic_shutdown_super_fn;
 static lkm4ctr_d_alloc_name_t lkm4ctr_d_alloc_name_fn;
 static lkm4ctr_simple_lookup_t lkm4ctr_simple_lookup_fn;
 static lkm4ctr_simple_unlink_t lkm4ctr_simple_unlink_fn;
+static lkm4ctr_d_set_d_op_t lkm4ctr_d_set_d_op_fn;
 
 
 static struct dentry *__nocfi lkm4ctr_diagfs_dir_lookup(struct inode *dir,
@@ -845,7 +848,7 @@ static size_t lkm4ctr_diagfs_sysvipc_resources_snprintf(const struct lkm4ctr_dia
  * they are served by this diagfs-local provider rather than the vns_diag_res_*
  * vtable used by ./mnt/v/{ns,ipc}/.
  */
-static void lkm4ctr_diag_res_counts(int *mounts, int *hooks, int *other)
+static void __nocfi lkm4ctr_diag_res_counts(int *mounts, int *hooks, int *other)
 {
 	int refcount = -1;
 
@@ -985,7 +988,7 @@ static size_t lkm4ctr_diagfs_dyn_instance_snprintf(const struct lkm4ctr_diagfs_i
  * itself never holds a struct module reference merely by having a
  * pathname open).
  */
-static size_t lkm4ctr_diagfs_references_snprintf(const struct lkm4ctr_diagfs_info *info,
+static size_t __nocfi lkm4ctr_diagfs_references_snprintf(const struct lkm4ctr_diagfs_info *info,
 						  char *buf, size_t buflen)
 {
 	size_t pos = 0;
@@ -1172,7 +1175,7 @@ static lkm4ctr_diagfs_render_fn lkm4ctr_diagfs_render_for(enum lkm4ctr_diagfs_ki
 #define LKM4CTR_DIAGFS_SHOW_INITIAL_CAP	4096
 #define LKM4CTR_DIAGFS_SHOW_MAX_CAP		(1 * 1024 * 1024)
 
-static int lkm4ctr_diagfs_show(struct seq_file *m, void *v)
+static int __nocfi lkm4ctr_diagfs_show(struct seq_file *m, void *v)
 {
 	struct lkm4ctr_diagfs_info *info = m->private;
 	lkm4ctr_diagfs_render_fn fn = lkm4ctr_diagfs_render_for(info->kind);
@@ -1519,7 +1522,7 @@ static bool lkm4ctr_safe_unload_resolve(void)
  * *looks* idle from a racing kthread's perspective.
  */
 
-static int lkm4ctr_auto_umount_diagfs(void)
+static int __nocfi lkm4ctr_auto_umount_diagfs(void)
 {
 	char *envp[] = { "HOME=/", "PATH=/sbin:/usr/sbin:/bin:/usr/bin:/system/bin", NULL };
 	const char * const *path;
@@ -1593,7 +1596,7 @@ static int lkm4ctr_run_rmmod(void)
 	return ret;
 }
 
-static int lkm4ctr_safe_unload_fn(void *unused)
+static int __nocfi lkm4ctr_safe_unload_fn(void *unused)
 {
 	unsigned long waited_ms = 0;
 	int ret;
@@ -2124,6 +2127,36 @@ static int lkm4ctr_diagfs_dyn_delete(const struct lkm4ctr_diagfs_info *fi)
  * dentry is left negative (ENOENT). Real-kernel-invoked VFS callback, so
  * __nocfi like every other inode_operations member in this file.
  */
+/*
+ * Dynamic leaf dentries materialized by .lookup are NOT pinned with an extra
+ * ramfs-style dget(): VFS path-walk drops d_lockref.count back to 0 on dput().
+ * Without .d_delete returning 1 (always_delete_dentry), those dentries linger
+ * in the dcache at count == 0 until umount, where kill_litter_super() ->
+ * d_genocide() decrements them from 0 to -1 and triggers `kernel BUG at
+ * fs/super.c:510!` (VFS: Busy inodes after unmount of lkm4ctr).
+ */
+static int lkm4ctr_diagfs_dyn_d_delete(const struct dentry *dentry)
+{
+	(void)dentry;
+	return 1;
+}
+
+static const struct dentry_operations lkm4ctr_diagfs_dyn_dops = {
+	.d_delete = lkm4ctr_diagfs_dyn_d_delete,
+};
+
+static void __nocfi lkm4ctr_diagfs_set_dyn_dops(struct dentry *dentry)
+{
+	if (lkm4ctr_d_set_d_op_fn) {
+		lkm4ctr_d_set_d_op_fn(dentry, &lkm4ctr_diagfs_dyn_dops);
+		return;
+	}
+	spin_lock(&dentry->d_lock);
+	dentry->d_op = &lkm4ctr_diagfs_dyn_dops;
+	dentry->d_flags |= DCACHE_OP_DELETE;
+	spin_unlock(&dentry->d_lock);
+}
+
 static struct dentry *__nocfi lkm4ctr_diagfs_dyn_lookup(struct inode *dir,
 							struct dentry *dentry,
 							unsigned int flags)
@@ -2138,6 +2171,7 @@ static struct dentry *__nocfi lkm4ctr_diagfs_dyn_lookup(struct inode *dir,
 		return ERR_PTR(-ENOENT);
 	if (dentry->d_name.len >= NAME_MAX)
 		return ERR_PTR(-ENAMETOOLONG);
+	lkm4ctr_diagfs_set_dyn_dops(dentry);
 	if (!lkm4ctr_diagfs_dyn_name_to_key(di, dentry->d_name.name, &key) ||
 	    !lkm4ctr_diagfs_dyn_present(di, key)) {
 		d_add(dentry, NULL);
@@ -2696,6 +2730,8 @@ int lkm4ctr_diagfs_init(void)
 		(lkm4ctr_simple_lookup_t)lkm4ctr_diagfs_resolve("simple_lookup");
 	lkm4ctr_simple_unlink_fn =
 		(lkm4ctr_simple_unlink_t)lkm4ctr_diagfs_resolve("simple_unlink");
+	lkm4ctr_d_set_d_op_fn =
+		(lkm4ctr_d_set_d_op_t)lkm4ctr_diagfs_resolve("d_set_d_op");
 
 	if (!lkm4ctr_d_alloc_name_fn) {
 		LKM4CTR_ERR(LKM4CTR_DIAGFS_TAG,

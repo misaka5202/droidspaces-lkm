@@ -66,6 +66,8 @@ int hk_inline_hook(struct hk_inline *h, const char *sym,
 int hk_inline_hook_addr_pre(struct hk_inline *h, const char *name,
 			    unsigned long addr, unsigned long wrapper);
 int hk_inline_commit(struct hk_inline *h);
+/* abort a prepared-but-uncommitted hook, releasing its window and trampoline */
+void hk_inline_abort(struct hk_inline *h);
 /* restore the entry, -EIO when the write fails and the hook stays live. the
  * window is released with the restore, a later install may take it */
 int hk_inline_disable(struct hk_inline *h);

@@ -67,6 +67,8 @@ static int droid_shadow_inline_init_once(void)
 		} else {
 			if (err == -EALREADY)
 				err = 0;
+			if (hk_relo_check())
+				pr_warn("shadow_inline: relocator self-check reported mismatch\n");
 			droid_shadow_inline_ready = true;
 		}
 	}
@@ -144,7 +146,7 @@ int shadow_inline_install(struct shadow_hook *hook)
 	err = hk_inline_commit(&hook->inline_hook);
 	if (err) {
 		*(unsigned long *)hook->original = hook->address;
-		hk_inline_free(&hook->inline_hook);
+		hk_inline_abort(&hook->inline_hook);
 		pr_warn("shadow_inline: commit %s failed: %d\n",
 			hook->resolved_name ? hook->resolved_name : "?", err);
 		return err;

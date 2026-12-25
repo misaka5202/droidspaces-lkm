@@ -8,6 +8,7 @@
 #include <linux/list.h>
 #include <linux/module.h>
 #include <linux/printk.h>
+#include <linux/rcupdate.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -21,6 +22,7 @@
 
 struct hk_sighook_entry {
 	struct list_head list;
+	struct rcu_head rcu;
 	unsigned long start;
 	unsigned long end;
 	hk_sighook_fn fn;
@@ -83,7 +85,8 @@ void hk_sighook_del(hk_sighook_fn fn)
 			continue;
 		list_del(&ent->list);
 		spin_unlock(&g_sighook_lock);
-		kfree(ent);
+		/* the delivery may still hold this entry in its fire[] array */
+		kfree_rcu(ent, rcu);
 		return;
 	}
 	spin_unlock(&g_sighook_lock);
@@ -130,6 +133,12 @@ static int hk_sighook_pre(struct kprobe *p, struct pt_regs *regs)
 	}
 	spin_unlock(&g_sighook_lock);
 
+	/*
+	 * the entries were only collected, not referenced: keep the read-side
+	 * section open until the last consumer returned, so a del on another
+	 * cpu cannot free one under us (del frees through kfree_rcu)
+	 */
+	rcu_read_lock();
 	for (i = 0; i < count; i++) {
 		struct hk_sighook_context ctx;
 
@@ -139,6 +148,7 @@ static int hk_sighook_pre(struct kprobe *p, struct pt_regs *regs)
 		ctx.priv = fire[i]->priv;
 		fire[i]->fn(&ctx);
 	}
+	rcu_read_unlock();
 	return 0;
 }
 
@@ -196,13 +206,24 @@ void hk_sighook_exit(void)
 	struct hk_sighook_entry *tmp;
 
 	if (g_sighook_armed) {
-		hk_kprobe_remove(&g_sighook_rt);
+		int ret = hk_kprobe_remove(&g_sighook_rt);
+
+		/*
+		 * a probe that could not be taken back may still fire and walk
+		 * the list: keep the entries, the pending count blocks rmmod
+		 * and hk_exit_block retries the remove
+		 */
+		if (ret) {
+			pr_warn("[lkmhook] sighook probe still armed (%d), entries kept\n",
+				ret);
+			return;
+		}
 		g_sighook_armed = false;
 	}
 	spin_lock(&g_sighook_lock);
 	list_for_each_entry_safe(ent, tmp, &g_sighook, list) {
 		list_del(&ent->list);
-		kfree(ent);
+		kfree_rcu(ent, rcu);
 	}
 	spin_unlock(&g_sighook_lock);
 }

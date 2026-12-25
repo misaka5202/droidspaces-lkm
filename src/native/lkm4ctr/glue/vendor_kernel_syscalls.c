@@ -757,7 +757,11 @@ struct shadow_hook *vendor_kernel_core_hooks[] = {
  */
 static bool vk_hook_ready(const struct shadow_hook *h)
 {
-	return h->installed && (h->retprobe_installed || h->inline_active);
+#if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_DYNAMIC_FTRACE)
+	return h->installed && h->retprobe_installed;
+#else
+	return h->installed && (h->sct_active || h->inline_active || h->retprobe_installed);
+#endif
 }
 
 bool vendor_kernel_required_lifecycle_hooks_ready(void)

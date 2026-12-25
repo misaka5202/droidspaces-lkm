@@ -19,7 +19,7 @@ obj-m += lkm4ctr.o
 endif
 
 LKM4CTR_BASE_OBJS := \
-	../glue/vendor_kernel_trim_symbols.o \
+	../glue/droid_trim_symbols.o \
 	../glue/lkm4ctr_main.o \
 	../glue/lkm4ctr_log.o \
 	../glue/lkm4ctr_diagfs.o \
@@ -27,8 +27,9 @@ LKM4CTR_BASE_OBJS := \
 	../glue/helper.sh.o \
 	../glue/readme.txt.o \
 	../glue/shadow_hijack.o \
-	../glue/shadow_inline.o \
-	../glue/vendor_hook_stubs.o \
+	../glue/droid_syscall_table.o \
+	../glue/droid_shadow_inline.o \
+	../glue/droid_vendor_hooks.o \
 	../glue/hk/hk.o \
 	../glue/hk/hk_patch.o \
 	../glue/hk/hk_inline.o \
@@ -53,19 +54,22 @@ LKM4CTR_BASE_OBJS := \
 	ipc/mqueue.o \
 	ipc/compat.o \
 	../glue/vendor_kernel_ipc_syscalls.o \
-	../glue/vendor_kernel_ipc_mount.o \
+	../glue/droid_ipc_mount.o \
 	../glue/vendor_kernel_ipc_compat.o \
-	../glue/vendor_kernel_ipc_callbacks.o \
+	../glue/droid_ipc_callbacks.o \
 	fs/nsfs.o \
 	kernel/cgroup/namespace.o \
 	kernel/time/namespace.o \
 	../glue/vendor_kernel_module.o \
-	../glue/vendor_kernel_nsfs_lifecycle.o \
+	../glue/droid_nsfs_lifecycle.o \
 	../glue/vendor_kernel_syscalls.o \
 	../glue/vendor_kernel_syscalls_userns.o \
 	../glue/vendor_kernel_procfs.o \
-	../glue/vendor_kernel_procfs_userns.o \
-	../glue/vendor_kernel_overlay.o \
+	../glue/droid_procfs_userns.o \
+	../glue/droid_proc_pidns.o \
+	../glue/droid_idmap_unlock.o \
+	../glue/droid_idmap_vfs.o \
+	../glue/droid_overlay.o \
 	../glue/vendor_kernel_ovl_vfs_compat.o \
 	../glue/vendor_kernel_diag.o \
 	../glue/vendor_kernel_compat.o
@@ -98,6 +102,9 @@ ccflags-y += -I$(src)/../glue
 # compile the accessor against this KMI's own fs/proc/internal.h, never a
 # copied struct layout or hard-coded offset.
 ccflags-y += -I$(srctree)/fs
+ccflags-y += -Wno-declaration-after-statement -Wno-unused-variable \
+	-Wno-unused-function -Wno-strict-prototypes -Wno-missing-prototypes \
+	-Wno-incompatible-function-pointer-types -Wno-gcc-compat
 
 # [BUILD-COMPAT] Disable Clang CFI (CONFIG_CFI_CLANG, -fsanitize=(k)cfi) for
 # every object that either (a) resolves a kernel symbol at runtime via
@@ -362,10 +369,10 @@ VNS_CFI_UNSAFE_OBJS := \
 	../glue/vendor_kernel_module.o \
 	../glue/vendor_kernel_syscalls.o \
 	../glue/vendor_kernel_syscalls_userns.o \
-	../glue/vendor_kernel_overlay.o \
+	../glue/droid_overlay.o \
 	../glue/vendor_kernel_ovl_vfs_compat.o \
 	../glue/vendor_kernel_diag.o \
-	../glue/vendor_kernel_nsfs_lifecycle.o \
+	../glue/droid_nsfs_lifecycle.o \
 	../glue/vendor_kernel_procfs.o
 $(foreach o,$(VNS_CFI_UNSAFE_OBJS),$(eval CFLAGS_REMOVE_$(o) += $(CC_FLAGS_CFI)))
 

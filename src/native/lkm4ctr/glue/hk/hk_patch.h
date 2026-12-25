@@ -76,6 +76,7 @@ int hk_write_window(void *dst, const void *src, size_t len,
 int hk_write_fixmap(void *dst, const void *src, size_t len);
 int hk_write_fixmap_by(void *dst, const void *src, size_t len,
 		       unsigned long (*to_pa)(unsigned long va));
+int hk_write_data64(u64 *dst, u64 val);
 int hk_write_direct(void *dst, const void *src, size_t len);
 
 /*
@@ -129,7 +130,7 @@ bool hk_va_maps_by(unsigned long va, unsigned long pa,
 		   unsigned long (*to_pa)(unsigned long va));
 
 void hk_flush_icache(unsigned long addr);
-void hk_flush_dcache(unsigned long addr, size_t len);
+void hk_flush_icache_range(unsigned long start, unsigned long end);
 
 /*
  * one patch site a transaction covers. the raw bytes read at prepare time are

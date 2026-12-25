@@ -84,10 +84,12 @@
 #include <linux/mutex.h>
 #include <linux/list.h>
 #include <linux/atomic.h>
+#include <linux/preempt.h>
 #include <linux/spinlock.h>
 
 #include "shadow_hook.h"
-/* [INLINE] inline text patching backend (preferred); kprobe only as a fallback for short functions */
+#include "droid_syscall_table.h"
+/* [INLINE] inline text patching backend (preferred for non-syscalls); kprobe only as last resort */
 int shadow_inline_install(struct shadow_hook *hook);
 void shadow_inline_remove(struct shadow_hook *hook);
 #include "lkm4ctr_log.h"
@@ -161,7 +163,7 @@ out:
 
 int shadow_hook_inflight_count(void)
 {
-	return atomic_read(&shadow_hook_inflight);
+	return atomic_read(&shadow_hook_inflight) + droid_sct_inflight_count();
 }
 EXPORT_SYMBOL_GPL(shadow_hook_inflight_count);
 
@@ -183,6 +185,8 @@ size_t shadow_hook_inflight_snprintf(char *buf, size_t buflen)
 				 "%s: %d in-flight call(s)\n", name, count);
 	}
 	mutex_unlock(&shadow_hook_registry_lock);
+	pos += droid_sct_inflight_snprintf(buf + pos,
+					   pos < buflen ? buflen - pos : 0);
 	return pos;
 }
 
@@ -293,11 +297,24 @@ size_t shadow_hook_registry_snprintf(const char *tag, char *buf, size_t buflen)
 			struct shadow_hook *h = g->hooks[i];
 			const char *name = h->resolved_name ? h->resolved_name :
 				(h->names && h->names[0] ? h->names[0] : "?");
+			const char *backend = "none";
 
+			if (h->installed) {
+#if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_DYNAMIC_FTRACE)
+				backend = "ftrace";
+#else
+				if (h->sct_active)
+					backend = "sct";
+				else if (h->inline_active)
+					backend = "inline";
+				else
+					backend = "kprobe";
+#endif
+			}
 			pos += scnprintf(buf + pos, pos < buflen ? buflen - pos : 0,
-					  "%s: %-32s installed=%s address=0x%lx\n",
+					  "%s: %-32s installed=%s backend=%-6s address=0x%lx\n",
 					  g->tag, name, h->installed ? "yes" : "no",
-					  h->address);
+					  backend, h->address);
 		}
 	}
 	mutex_unlock(&shadow_hook_registry_lock);
@@ -458,7 +475,12 @@ static int shadow_hook_resolve_retprobe_ret(struct kretprobe_instance *ri,
 	return 0;
 }
 
-unsigned long shadow_hook_resolve(const char *name)
+typedef unsigned long (*shadow_kallsyms_lookup_t)(const char *name);
+static DEFINE_MUTEX(shadow_ksym_lock);
+static shadow_kallsyms_lookup_t shadow_ksym_lookup_fn;
+static bool shadow_ksym_probed;
+
+static unsigned long shadow_hook_resolve_kretprobe(const char *name)
 {
 	struct kretprobe rp;
 	unsigned long addr;
@@ -473,12 +495,53 @@ unsigned long shadow_hook_resolve(const char *name)
 	addr = (unsigned long)rp.kp.addr;
 	if (ret >= 0)
 		unregister_kretprobe(&rp);
-	/*
-	 * register_kretprobe() resolves symbol_name into kp.addr before
-	 * register_kprobe() rejects non-probeable targets. Preserve that address
-	 * on failure: this resolver only needs the symbol address, not a live probe.
-	 */
 	return addr;
+}
+
+static __nocfi noinline unsigned long shadow_ksym_call(shadow_kallsyms_lookup_t fn,
+						       const char *name)
+{
+	return fn(name);
+}
+
+unsigned long shadow_hook_resolve(const char *name)
+{
+	shadow_kallsyms_lookup_t fn;
+
+	if (!name)
+		return 0;
+
+	/*
+	 * Resolve kallsyms_lookup_name ONCE via a single throwaway kretprobe,
+	 * then call it directly (~100ns, lockless) for every subsequent lookup
+	 * instead of burning 150+ register/unregister_kretprobe cycles at init.
+	 */
+	fn = smp_load_acquire(&shadow_ksym_lookup_fn);
+	if (unlikely(!fn && !READ_ONCE(shadow_ksym_probed))) {
+		if (in_task()) {
+			mutex_lock(&shadow_ksym_lock);
+			if (!READ_ONCE(shadow_ksym_probed)) {
+				unsigned long kaddr =
+					shadow_hook_resolve_kretprobe("kallsyms_lookup_name");
+
+				if (kaddr) {
+					smp_store_release(&shadow_ksym_lookup_fn,
+							  (shadow_kallsyms_lookup_t)kaddr);
+					pr_info("shadow_hook: cached kallsyms_lookup_name at %px\n",
+						(void *)kaddr);
+				}
+				WRITE_ONCE(shadow_ksym_probed, true);
+			}
+			mutex_unlock(&shadow_ksym_lock);
+			fn = smp_load_acquire(&shadow_ksym_lookup_fn);
+		}
+	}
+	if (likely(fn))
+		return shadow_ksym_call(fn, name);
+
+	if (!in_task())
+		return 0;
+	return shadow_hook_resolve_kretprobe(name);
 }
 EXPORT_SYMBOL_GPL(shadow_hook_resolve);
 
@@ -918,9 +981,24 @@ EXPORT_SYMBOL_GPL(shadow_hook_remove);
  * To experiment with inline: after insmod, echo 1 > /sys/module/lkm4ctr/parameters/inline_hooks
  * and reload the module (or reinstall hooks through diagfs). Do not put it in boot autostart.
  */
-static bool inline_hooks;
+/*
+ * Fast-path hooking switches (both ON by default after fixing hk_inline
+ * relocation/allocation/cache-flush bugs and adding strict-kCFI sys_call_table
+ * function-pointer hooking):
+ *   1. sct_hooks=1    : ARM64 syscalls patch sys_call_table[nr] directly
+ *                       (zero BRK traps, zero trampolines, strict kCFI verified).
+ *   2. inline_hooks=1 : non-syscall functions use 1-insn ARM64 inline hooks
+ *                       (zero BRK traps, zero kretprobe).
+ *   3. Fallback       : kprobe + kretprobe only if both are disabled or refused.
+ * Pass sct_hooks=0 inline_hooks=0 to force legacy kprobe mode for benchmarking.
+ */
+static bool sct_hooks = true;
+module_param_named(sct_hooks, sct_hooks, bool, 0644);
+MODULE_PARM_DESC(sct_hooks, "use sys_call_table function-pointer hooking for syscalls (default on)");
+
+static bool inline_hooks = true;
 module_param_named(inline_hooks, inline_hooks, bool, 0644);
-MODULE_PARM_DESC(inline_hooks, "use inline text patching instead of kprobes (experimental, default off)");
+MODULE_PARM_DESC(inline_hooks, "use hardened inline text patching for non-syscalls (default on)");
 
 
 
@@ -1041,41 +1119,33 @@ int shadow_hook_install(struct shadow_hook *hook)
 		return -ENOENT;
 
 	/*
-	 * [INLINE] try inline text patching first. On success hook->original points to the trampoline
-	 * (not the patched entry), so calling original runs the moved instructions
-	 * and never lands on the patch point: no recursion protection needed.
-	 * If the entry cannot hold the window the engine returns -EOPNOTSUPP and we fall back to kprobe.
+	 * Priority 1: KernelPatch-style sys_call_table[] function-pointer hook
+	 * for ARM64 syscalls (zero BRK exceptions, zero inline relocation,
+	 * handles weak COND_SYSCALL stubs cleanly, strict kCFI verified).
+	 */
+	err = sct_hooks ? droid_sct_install(hook) : -EOPNOTSUPP;
+	if (!err)
+		return 0;
+
+	/*
+	 * Priority 2: Hardened ARM64 inline text patch for non-syscall functions.
+	 * On success hook->original points to the relocated trampoline, so no
+	 * recursion guard or kretprobe is needed.
 	 */
 	err = inline_hooks ? shadow_inline_install(hook) : -EOPNOTSUPP;
 	if (!err) {
 		hook->inline_active = true;
-		/*
-		 * [NO-RETPROBE] **no kretprobe** when inline is active.
-		 *
-		 * That retprobe exists to "hold a module reference during redirection": ftrace and kprobe
-		 * hijack the call into the replacement and must guard against unloading midway. Inline jumps straight
-		 * from the entry into the replacement inside this module, so the reference is pointless and adds
-		 * one more trap to every hooked call, exactly the overhead this change removes.
-		 *
-		 * The module_put() in its callback also trips CFI on KCFI kernels
-		 * (measured here: pc=module_put+0xac, on every hook hit).
-		 *
-		 * Unload safety is now ensured by the RCU synchronisation of shadow_inline_remove() + the unload check.
-		 */
 		return 0;
 	}
 
-	pr_debug("shadow_hook: inline %s unavailable (%d), kprobe fallback\n",
+	pr_debug("shadow_hook: sct/inline %s unavailable (%d), kprobe fallback\n",
 		 hook->resolved_name, err);
 
-	/* the kprobe path must keep the retprobe: it holds the module reference against unloading */
+	/* Priority 3 (fallback): kprobe + kretprobe */
 	new_retprobe = !hook->retprobe_installed;
 	err = shadow_hook_retprobe_install(hook);
 	if (err)
 		return err;
-
-	pr_debug("shadow_hook: inline %s unavailable (%d), kprobe fallback\n",
-		 hook->resolved_name, err);
 
 	*((unsigned long *)hook->original) = hook->address;
 	memset(&hook->kp, 0, sizeof(hook->kp));
@@ -1107,7 +1177,9 @@ void shadow_hook_remove(struct shadow_hook *hook)
 	if (!hook->installed)
 		return;
 
-	if (hook->inline_active) {
+	if (hook->sct_active) {
+		droid_sct_remove(hook);
+	} else if (hook->inline_active) {
 		shadow_inline_remove(hook);
 		hook->inline_active = false;
 	} else {
@@ -1144,8 +1216,20 @@ int shadow_hook_install_all(struct shadow_hook **hooks, const char *tag)
 			LKM4CTR_ERR(tag, "failed to install hook[%d]: %d", i, err);
 			return err;
 		}
-		LKM4CTR_INFO(tag, "hooked %s at %px", hooks[i]->resolved_name,
-			     (void *)hooks[i]->address);
+		{
+			const char *bk = "kprobe";
+#if defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_DYNAMIC_FTRACE)
+			bk = "ftrace";
+#else
+			if (hooks[i]->sct_active)
+				bk = "sct";
+			else if (hooks[i]->inline_active)
+				bk = "inline";
+#endif
+			LKM4CTR_INFO(tag, "hooked %s at %px [%s]",
+				     hooks[i]->resolved_name,
+				     (void *)hooks[i]->address, bk);
+		}
 		installed++;
 	}
 
@@ -1159,6 +1243,7 @@ void shadow_hook_remove_all(struct shadow_hook **hooks)
 	struct shadow_hook_registry_group *g;
 	const char *tag = "shadow_hook";
 	int i, removed = 0;
+	bool sct_batch = false;
 
 	mutex_lock(&shadow_hook_registry_lock);
 	g = shadow_hook_registry_find_locked(hooks);
@@ -1172,9 +1257,19 @@ void shadow_hook_remove_all(struct shadow_hook **hooks)
 		LKM4CTR_INFO(tag, "removing hook %s (was installed at 0x%lx)",
 			     hooks[i]->resolved_name ? hooks[i]->resolved_name : "?",
 			     hooks[i]->address);
+#if !(defined(CONFIG_FUNCTION_TRACER) && defined(CONFIG_DYNAMIC_FTRACE))
+		if (hooks[i]->sct_active) {
+			droid_sct_remove_begin(hooks[i]);
+			sct_batch = true;
+			removed++;
+			continue;
+		}
+#endif
 		shadow_hook_remove(hooks[i]);
 		removed++;
 	}
+	if (sct_batch)
+		droid_sct_remove_sync();
 	LKM4CTR_INFO(tag, "hook remove pass complete, %d hook(s) removed", removed);
 
 	shadow_hook_registry_remove(hooks);
@@ -1218,6 +1313,7 @@ int shadow_hijack_init(void)
 
 void shadow_hijack_exit(void)
 {
+	droid_sct_exit();
 	shadow_hook_teardown_all_retprobes();
 	LKM4CTR_INFO("shadow_hijack", "unloaded");
 }

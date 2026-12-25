@@ -264,7 +264,9 @@ static void ctl_blank_name(char *buf, size_t nbytes, const char *name)
  * Use a global buffer: the cgroup.subtree_control write path holds cgroup_mutex throughout,
  * so it is naturally serialised with no concurrent overwrite.
  */
-static char ctl_rw_buf[32];
+#define CTL_RW_SLOTS 8
+static char ctl_rw_bufs[CTL_RW_SLOTS][16];
+static atomic_t ctl_rw_idx = ATOMIC_INIT(0);
 
 /*
  * Lock of the two observation tables (rewritten / mem_seen). The kprobe pre-handler may run on several CPUs
@@ -517,10 +519,13 @@ static int ctl_subtree_pre(struct kprobe *p, struct pt_regs *regs)
 		return 0;
 	}
 
-	/* global buffer: the write path is serialised by cgroup_mutex, no per-CPU needed */
-	memcpy(ctl_rw_buf, "+memory", 8);
-	regs->regs[1] = (unsigned long)ctl_rw_buf;
-	regs->regs[2] = 7;
+	{
+		unsigned int slot = (unsigned int)atomic_inc_return(&ctl_rw_idx) % CTL_RW_SLOTS;
+
+		memcpy(ctl_rw_bufs[slot], "+memory", 8);
+		regs->regs[1] = (unsigned long)ctl_rw_bufs[slot];
+		regs->regs[2] = 7;
+	}
 	ctl_note_rewritten(cgrp);
 	ctl_note_memory(cgrp);
 	atomic_inc(&ctl_n_rewrite);
@@ -1051,13 +1056,24 @@ static void ctl_install_can_fork(void)
 
 #ifdef CTL_CAN_FORK_INLINE
 	if (ctl_route != 2) {
-		ret = hk_inline_hook(&ctl_can_fork_inline, "cgroup_can_fork",
-				     "ctl_can_fork_wrap");
+		unsigned long target = hk_resolve("cgroup_can_fork");
+
+		ret = target ? hk_inline_hook_addr_pre(&ctl_can_fork_inline,
+						       "cgroup_can_fork", target,
+						       (unsigned long)ctl_can_fork_wrap)
+			     : -ENOENT;
 		if (!ret) {
-			ctl_can_fork_orig = (ctl_can_fork_fn)(unsigned long)ctl_can_fork_inline.orig;
-			ctl_can_fork_inline_live = true;
-			pids_info("cgroup_can_fork on the inline route\n");
-			return;
+			WRITE_ONCE(ctl_can_fork_orig,
+				   (ctl_can_fork_fn)(unsigned long)ctl_can_fork_inline.orig);
+			smp_wmb();
+			ret = hk_inline_commit(&ctl_can_fork_inline);
+			if (!ret) {
+				ctl_can_fork_inline_live = true;
+				pids_info("cgroup_can_fork on the inline route\n");
+				return;
+			}
+			WRITE_ONCE(ctl_can_fork_orig, NULL);
+			hk_inline_abort(&ctl_can_fork_inline);
 		}
 		pids_warn("cgroup_can_fork inline failed %d%s\n", ret,
 			  ctl_route == 1 ? " (route=inline, giving up)"
@@ -1076,13 +1092,24 @@ static void ctl_install_post_fork(void)
 
 #ifdef CTL_CAN_FORK_INLINE
 	if (ctl_route != 2) {
-		ret = hk_inline_hook(&ctl_post_fork_inline, "cgroup_post_fork",
-				     "ctl_post_fork_wrap");
+		unsigned long target = hk_resolve("cgroup_post_fork");
+
+		ret = target ? hk_inline_hook_addr_pre(&ctl_post_fork_inline,
+						       "cgroup_post_fork", target,
+						       (unsigned long)ctl_post_fork_wrap)
+			     : -ENOENT;
 		if (!ret) {
-			ctl_post_fork_orig = (ctl_post_fork_fn)(unsigned long)ctl_post_fork_inline.orig;
-			ctl_post_fork_inline_live = true;
-			pids_info("cgroup_post_fork on the inline route\n");
-			return;
+			WRITE_ONCE(ctl_post_fork_orig,
+				   (ctl_post_fork_fn)(unsigned long)ctl_post_fork_inline.orig);
+			smp_wmb();
+			ret = hk_inline_commit(&ctl_post_fork_inline);
+			if (!ret) {
+				ctl_post_fork_inline_live = true;
+				pids_info("cgroup_post_fork on the inline route\n");
+				return;
+			}
+			WRITE_ONCE(ctl_post_fork_orig, NULL);
+			hk_inline_abort(&ctl_post_fork_inline);
 		}
 		pids_warn("cgroup_post_fork inline failed %d%s\n", ret,
 			  ctl_route == 1 ? " (route=inline, giving up)"
@@ -1101,13 +1128,24 @@ static void ctl_install_exit(void)
 
 #ifdef CTL_CAN_FORK_INLINE
 	if (ctl_route != 2) {
-		ret = hk_inline_hook(&ctl_exit_inline, "cgroup_exit",
-				     "ctl_exit_wrap");
+		unsigned long target = hk_resolve("cgroup_exit");
+
+		ret = target ? hk_inline_hook_addr_pre(&ctl_exit_inline,
+						       "cgroup_exit", target,
+						       (unsigned long)ctl_exit_wrap)
+			     : -ENOENT;
 		if (!ret) {
-			ctl_exit_orig = (ctl_exit_fn)(unsigned long)ctl_exit_inline.orig;
-			ctl_exit_inline_live = true;
-			pids_info("cgroup_exit on the inline route\n");
-			return;
+			WRITE_ONCE(ctl_exit_orig,
+				   (ctl_exit_fn)(unsigned long)ctl_exit_inline.orig);
+			smp_wmb();
+			ret = hk_inline_commit(&ctl_exit_inline);
+			if (!ret) {
+				ctl_exit_inline_live = true;
+				pids_info("cgroup_exit on the inline route\n");
+				return;
+			}
+			WRITE_ONCE(ctl_exit_orig, NULL);
+			hk_inline_abort(&ctl_exit_inline);
 		}
 		pids_warn("cgroup_exit inline failed %d%s\n", ret,
 			  ctl_route == 1 ? " (route=inline, giving up)"
@@ -1238,25 +1276,33 @@ static int __init __nocfi droid_lkm_pids_init(void)
 	ctl_cgroupstats_krp.maxactive = 16;
 	ctl_cgroupstats_krp.data_size = sizeof(void *);
 
-	if (!ctl_kretprobe_register(&ctl_ctrl_show_krp) &&
-	    !ctl_kretprobe_register(&ctl_cgroupstats_krp)) {
-		ctl_live_display = true;
-		pids_info("display hooks installed\n");
+	if (!ctl_kretprobe_register(&ctl_ctrl_show_krp)) {
+		if (!ctl_kretprobe_register(&ctl_cgroupstats_krp)) {
+			ctl_live_display = true;
+			pids_info("display hooks installed\n");
+		} else {
+			pids_warn("display hook proc_cgroupstats_show failed\n");
+			ctl_kretprobe_unregister(&ctl_ctrl_show_krp);
+		}
 	} else {
-		pids_warn("display hooks failed\n");
-		ctl_kretprobe_unregister(&ctl_ctrl_show_krp);
-		ctl_kretprobe_unregister(&ctl_cgroupstats_krp);
+		pids_warn("display hook cgroup_controllers_show failed\n");
 	}
 
-	if (ctl_live_can_fork && ctl_live_fork && ctl_live_exit &&
+	if ((ctl_live_can_fork || ctl_can_fork_inline_live) &&
+	    (ctl_live_fork || ctl_post_fork_inline_live) &&
+	    (ctl_live_exit || ctl_exit_inline_live) &&
 	    ctl_live_files)
 		pids_info("pids limit enforcement active "
-			  "(emulated pids controller)\n");
+			  "(emulated pids controller; inline=%d/%d/%d)\n",
+			  ctl_can_fork_inline_live, ctl_post_fork_inline_live,
+			  ctl_exit_inline_live);
 	else
 		pids_warn("pids limit enforcement incomplete: "
 			  "fork=%d post=%d exit=%d pids.max=%d subtree=%d "
 			  "rmdir=%d display=%d\n",
-			  ctl_live_can_fork, ctl_live_fork, ctl_live_exit,
+			  ctl_live_can_fork || ctl_can_fork_inline_live,
+			  ctl_live_fork || ctl_post_fork_inline_live,
+			  ctl_live_exit || ctl_exit_inline_live,
 			  ctl_live_files, ctl_live_subtree, ctl_live_rmdir,
 			  ctl_live_display);
 

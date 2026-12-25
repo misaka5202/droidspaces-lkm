@@ -27,6 +27,25 @@ static inline bool hk_ker_addr_ok(unsigned long v)
 int hk_init(const struct hk_cfg *cfg);
 void hk_exit(void);
 unsigned long hk_resolve(const char *name);
+/*
+ * same lookup for a data symbol: never follows a stub, because the first
+ * instructions at a data address are data and can decode as a bare branch
+ */
+unsigned long hk_resolve_data(const char *name);
+/*
+ * last resort for a data symbol no table names: FN is a function the consumer
+ * knows reads the object, CHECK is the consumer's own test of a candidate
+ * address. the first instructions of FN are decoded for ADRP-based references
+ * and every candidate goes through CHECK, so a wrong decode is rejected.
+ * returns the first accepted address, or 0
+ */
+unsigned long hk_resolve_data_scan(const char *fn,
+				   bool (*check)(unsigned long addr));
+/*
+ * self-test of the decode fallback: finds g_cfg from hk_resolve itself. the
+ * expected address is written to *expect when it is not NULL
+ */
+unsigned long hk_resolve_scan_selftest(unsigned long *expect);
 
 /*
  * the consumers run their own exit, the library only counts the failures it was
@@ -63,7 +82,9 @@ void hk_notice(enum hk_notice what, const char *detail);
  * freed. it is the flavour the kernel uses for its own text pokes, the symbol is
  * resolved here, and a kernel without it says so once instead of waiting for
  * nothing. the call inside is indirect and cfi is off for it, a direct call from a
- * consumer needs nothing
+ * consumer needs nothing. the return value tells a free site whether a real
+ * grace period actually elapsed: false means the wait was skipped, so the
+ * caller must keep the trampoline rather than free it.
  */
 bool hk_wait_tasks_rcu(void);
 #endif

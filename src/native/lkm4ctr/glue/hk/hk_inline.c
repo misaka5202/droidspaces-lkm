@@ -407,6 +407,8 @@ static __nocfi int hk_relo_adr(struct hk_relo_ctx *c, u32 insn,
 
 	if (type == HK_INST_ADR) {
 		addr = c->inst_addr + hk_adr_imm(insn);
+		if (hk_in_tramp(c, addr))
+			return -EOPNOTSUPP;
 	} else {
 		/*
 		 * the immediate of adrp counts pages, so the byte offset is that
@@ -468,10 +470,10 @@ static __nocfi int hk_relo_ldr(struct hk_relo_ctx *c, u32 insn,
 			op = 0xFD400220;
 		else
 			op = 0x3DC00220;
-		c->dst[c->count++] = 0xA93F47F0;
+		c->dst[c->count++] = 0xA9BF47F0; /* stp x16, x17, [sp, #-16]! */
 		c->dst[c->count++] = 0x58000091;
 		c->dst[c->count++] = op | rt;
-		c->dst[c->count++] = 0xA8C147F0;
+		c->dst[c->count++] = 0xA8C147F0; /* ldp x16, x17, [sp], #16 */
 		c->dst[c->count++] = 0x14000003;
 		c->dst[c->count++] = addr & 0xFFFFFFFF;
 		c->dst[c->count++] = addr >> 32;
@@ -666,6 +668,9 @@ static bool hk_image_bounds(unsigned long *img_start, unsigned long *img_end)
  * [B-RANGE] look for executable memory near the target.
  * Try candidate windows from near to far, both directions; accept only if reachable.
  */
+/* PAGE_ALIGN_DOWN() is not in 5.10. */
+#define droid_page_align_down(x) ((x) & PAGE_MASK)
+
 static __nocfi noinline void *hk_exec_alloc_near(hk_vmalloc_node_range_fn fn,
 						 unsigned long near,
 						 unsigned long size)
@@ -684,20 +689,38 @@ static __nocfi noinline void *hk_exec_alloc_near(hk_vmalloc_node_range_fn fn,
 			unsigned long lo, hi;
 			void *mem;
 
+			/*
+			 * __vmalloc_node_range honours an unaligned start, and
+			 * vfree() then cannot find the area again. Align both
+			 * ends to a page.
+			 */
 			if (dir == 0) {
-				lo = near - span;
-				hi = near - SZ_4K;
-				/* stay off the image: clamp the window's upper bound to the image start */
-				if (hk_image_bounds(&img_s, &img_e) && hi > img_s)
-					hi = img_s;
+				lo = near > span ? PAGE_ALIGN(near - span) : VMALLOC_START;
+				hi = droid_page_align_down(near - SZ_4K);
+				/* never touch the image: cap the window below its start */
+				if (hk_image_bounds(&img_s, &img_e)) {
+					unsigned long guard_lo = img_s > SZ_64K ? img_s - SZ_64K : 0;
+
+					if (hi > guard_lo)
+						hi = droid_page_align_down(guard_lo);
+				}
 			} else {
-				lo = near + SZ_4K;
-				hi = near + span;
-				/* stay off the image: raise the window's lower bound to the image end */
-				if (hk_image_bounds(&img_s, &img_e) && lo < img_e)
-					lo = img_e;
+				lo = PAGE_ALIGN(near + SZ_4K);
+				hi = droid_page_align_down(near + span);
+				/* never touch the image: start above its end */
+				if (hk_image_bounds(&img_s, &img_e)) {
+					unsigned long guard_hi = img_e + SZ_64K;
+
+					if (lo < guard_hi)
+						lo = PAGE_ALIGN(guard_hi);
+				}
 			}
-			if (lo >= hi)
+			/* Strictly stay inside [VMALLOC_START, VMALLOC_END] */
+			if (lo < VMALLOC_START)
+				lo = PAGE_ALIGN(VMALLOC_START);
+			if (hi > VMALLOC_END)
+				hi = droid_page_align_down(VMALLOC_END);
+			if (lo >= hi || hi - lo < size)
 				continue;
 			mem = fn(size, 1, lo, hi,
 				 GFP_KERNEL | __GFP_NOWARN, PAGE_KERNEL_EXEC,
@@ -884,30 +907,65 @@ static int hk_inline_collide(const char *sym, unsigned long start, u32 len,
  * level means the page has no pte this code could change, which is a refused
  * guard rather than a written entry
  */
-static unsigned long *hk_pte_of(unsigned long addr)
+/*
+ * Walk init_mm down to the Stage-1 leaf descriptor (P4D/PUD/PMD block or 4KB
+ * PTE) mapping @addr. On ARMv8.5-BTI, bit 50 (GP, Guarded Page) sits at the
+ * exact same descriptor bit position in both block and page descriptors;
+ * handling leaf blocks avoids false positives on 2MiB PMD-mapped kernel .text.
+ */
+static bool hk_leaf_desc(unsigned long addr, unsigned long *desc_out)
 {
 	struct mm_struct *mm;
 	pgd_t *pgd;
 	p4d_t *p4d;
 	pud_t *pud;
 	pmd_t *pmd;
+	pte_t *pte;
 
 	mm = (struct mm_struct *)hk_resolve("init_mm");
 	if (!mm || !hk_ker_addr_ok((unsigned long)mm))
-		return NULL;
+		return false;
 	pgd = pgd_offset(mm, addr);
 	if (pgd_none(*pgd) || pgd_bad(*pgd))
-		return NULL;
+		return false;
 	p4d = p4d_offset(pgd, addr);
-	if (p4d_none(*p4d) || p4d_bad(*p4d))
-		return NULL;
+	if (p4d_none(*p4d))
+		return false;
+#if defined(p4d_leaf)
+	if (p4d_leaf(*p4d)) {
+		*desc_out = p4d_val(READ_ONCE(*p4d));
+		return true;
+	}
+#endif
+	if (p4d_bad(*p4d))
+		return false;
 	pud = pud_offset(p4d, addr);
-	if (pud_none(*pud) || pud_bad(*pud))
-		return NULL;
+	if (pud_none(*pud))
+		return false;
+#if defined(pud_leaf)
+	if (pud_leaf(*pud)) {
+		*desc_out = pud_val(READ_ONCE(*pud));
+		return true;
+	}
+#endif
+	if (pud_bad(*pud))
+		return false;
 	pmd = pmd_offset(pud, addr);
-	if (pmd_none(*pmd) || pmd_bad(*pmd))
-		return NULL;
-	return (unsigned long *)pte_offset_kernel(pmd, addr);
+	if (pmd_none(*pmd))
+		return false;
+#if defined(pmd_leaf)
+	if (pmd_leaf(*pmd)) {
+		*desc_out = pmd_val(READ_ONCE(*pmd));
+		return true;
+	}
+#endif
+	if (pmd_bad(*pmd))
+		return false;
+	pte = pte_offset_kernel(pmd, addr);
+	if (!pte_present(*pte))
+		return false;
+	*desc_out = pte_val(READ_ONCE(*pte));
+	return true;
 }
 
 /*
@@ -942,73 +1000,77 @@ static int hk_inline_short(const u32 *win, unsigned int words)
  * free path to put back. the attribute is not cleared on the entry page, a
  * caller that reaches the entry indirectly needs the landing pad there
  */
-static int hk_bti_guard_track(struct hk_inline *h, unsigned long addr)
+/*
+ * Check read-only whether the page containing @addr carries the ARM64 BTI
+ * guarded attribute (PTE_GP). Never mutate kernel PTEs: when guarded, the
+ * continuation stub uses RET X17 (which bypasses BTI without touching page
+ * tables or triggering TLB shootdowns); when unguarded, BR X17 is used for
+ * optimal branch/RAS prediction.
+ */
+static bool hk_addr_bti_guarded(unsigned long addr)
 {
-	struct hk_inline_guard *guard;
-	unsigned long page = addr & PAGE_MASK;
-	unsigned long *ptep;
-	unsigned long pte;
-	u32 i;
+	unsigned long desc = 0;
 
-	for (i = 0; i < h->guard_count; i++) {
-		if (h->guard[i].page == page)
-			return 0;
-	}
-	if (h->guard_count >= HK_INLINE_GUARD_MAX)
-		return -ENOSPC;
-	ptep = hk_pte_of(page);
-	if (!ptep)
-		return -EFAULT;
-	pte = READ_ONCE(*ptep);
-	if (!HK_BTI_GUARDED(pte))
-		return 0;
-
-	guard = &h->guard[h->guard_count++];
-	guard->page = page;
-	guard->ptep = ptep;
-	guard->pte = pte;
-	guard->had_gp = true;
-	guard->active = true;
-	/*
-	 * the guarded bit is part of the translation, so the entry alone is not
-	 * enough: without the invalidation a cpu keeps the old translation and the
-	 * branch back into the middle of the function still trips BTI
-	 */
-	WRITE_ONCE(*ptep, pte & ~HK_PTE_GP);
-	__flush_tlb_kernel_pgtable(page);
-	dsb(ish);
-	isb();
-	if (READ_ONCE(*ptep) & HK_PTE_GP) {
-		/* the bit cannot be taken away here, so the hook must not be set up */
-		WRITE_ONCE(*ptep, pte);
-		__flush_tlb_kernel_pgtable(page);
-		dsb(ish);
-		isb();
-		guard->active = false;
-		h->guard_count--;
-		return -EFAULT;
-	}
-	return 0;
+	if (!hk_leaf_desc(addr & PAGE_MASK, &desc))
+		return true; /* fail-safe: assume guarded if page table unreadable */
+	return HK_BTI_GUARDED(desc) != 0;
 }
 
 static void hk_bti_guard_restore(struct hk_inline *h)
 {
-	unsigned long *ptep;
-	u32 i;
-
-	for (i = 0; i < h->guard_count; i++) {
-		if (!h->guard[i].active)
-			continue;
-		ptep = h->guard[i].ptep;
-		if (!ptep)
-			continue;
-		WRITE_ONCE(*ptep, h->guard[i].pte);
-		__flush_tlb_kernel_pgtable(h->guard[i].page);
-		dsb(ish);
-		isb();
-		h->guard[i].active = false;
-	}
 	h->guard_count = 0;
+}
+
+static void hk_inline_update_own_len(const struct hk_inline *h, u32 len)
+{
+	struct hk_inline_own *ent;
+
+	list_for_each_entry(ent, &g_inline_owned, list) {
+		if (ent->hook == h) {
+			ent->len = len;
+			return;
+		}
+	}
+}
+
+static int hk_inline_write_detour(const struct hk_inline *h)
+{
+	u32 detour[HK_INLINE_ENTRY_MAX];
+	unsigned long mem = (unsigned long)h->mem;
+	long delta;
+
+	if (h->window == 4) {
+		/*
+		 * [B-RANGE] Non-BTI page within +/-128MB: single 4-byte `b`.
+		 */
+		delta = (long)(mem - h->addr);
+		detour[0] = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
+		return hk_engine_write((void *)h->addr, detour, 4);
+	}
+	if (h->window == 8) {
+		/*
+		 * [B-RANGE + BTI] BTI-guarded page within +/-128MB:
+		 *   addr+0: bti jc
+		 *   addr+4: b <mem>   (PC-relative from addr + 4)
+		 * 8 bytes (2 instructions), zero raw address literals in .text,
+		 * supports 2-instruction wrappers while satisfying indirect
+		 * BLR/BR callers under CONFIG_ARM64_BTI_KERNEL=y.
+		 */
+		delta = (long)(mem - (h->addr + 4));
+		detour[0] = HK_INS_BTI_JC;
+		detour[1] = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
+		return hk_engine_write((void *)h->addr, detour, 8);
+	}
+
+	/*
+	 * Far fallback: bti jc ; ldr x17, #8 ; ret x17 ; .quad mem (20 bytes).
+	 */
+	detour[0] = HK_INS_BTI_JC;
+	detour[1] = HK_INS_LDR_X17;
+	detour[2] = HK_INS_RET_X17;
+	detour[3] = mem & 0xFFFFFFFF;
+	detour[4] = mem >> 32;
+	return hk_engine_write((void *)h->addr, detour, HK_INLINE_PATCH_LEN);
 }
 
 static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
@@ -1017,11 +1079,11 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 {
 	struct hk_relo_ctx ctx;
 	u32 *tramp;
-	u32 detour[HK_INLINE_ENTRY_MAX];
 	unsigned long mem;
 	u32 saved[HK_INLINE_ENTRY_MAX];
 	u32 kcfi_hash;
 	u32 i;
+	bool bti_entry;
 	bool near_ok;
 	int ret;
 
@@ -1032,7 +1094,8 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 
 	if (!wrapper || !hk_ker_addr_ok(wrapper)) {
 		pr_warn("[lkmhook] inline %s has no usable wrapper\n", sym);
-		return -EINVAL;
+		ret = -EINVAL;
+		goto err_free;
 	}
 
 	mem = (unsigned long)hk_exec_alloc(addr, HK_TRAMP_SIZE);
@@ -1047,11 +1110,25 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	h->name = sym;
 
 	/*
-	 * [B-RANGE] if the trampoline is within reach of b, patch only 1 instruction (4-byte b),
-	 * otherwise a 5-instruction window + 20-byte absolute jump stub.
+	 * [B-RANGE] Pick the smallest BTI-safe entry window:
+	 *   - 4 bytes (1 insn: `b mem`) on non-BTI pages within +/-128MB;
+	 *   - 8 bytes (2 insns: `bti jc; b mem`) on BTI-guarded pages within
+	 *     +/-128MB of addr + 4;
+	 *   - 20 bytes (5 insns: `bti jc; ldr x17,#8; ret x17; .quad mem`)
+	 *     when the trampoline could not be placed within +/-128MB.
 	 */
-	near_ok = hk_branch_reachable(addr, mem);
-	h->window = near_ok ? 4 : HK_INLINE_PATCH_LEN;
+	bti_entry = hk_addr_bti_guarded(addr);
+	if (!bti_entry && hk_branch_reachable(addr, mem)) {
+		near_ok = true;
+		h->window = 4;
+	} else if (bti_entry && hk_branch_reachable(addr + 4, mem)) {
+		near_ok = true;
+		h->window = 8;
+	} else {
+		near_ok = false;
+		h->window = HK_INLINE_PATCH_LEN;
+	}
+	hk_inline_update_own_len(h, h->window);
 
 	/*
 	 * the window is read once through the nofault helper and every later step
@@ -1107,7 +1184,7 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	 */
 	tramp[5] = kcfi_hash;
 
-	/* word 6 is orig's BTI landing pad; the moved instructions start at word 7 */
+	/* word 6 (mem+24) is orig's BTI landing pad; moved instructions start at word 7 (mem+28) */
 	tramp[6] = HK_INS_BTI_JC;
 
 	memset(&ctx, 0, sizeof(ctx));
@@ -1115,7 +1192,7 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	ctx.src = h->saved;
 	ctx.tramp_start = addr;
 	ctx.tramp_end = addr + h->window;
-	ctx.backup_start = mem + 24;
+	ctx.backup_start = mem + 28;
 
 	for (i = 0; i < h->window / 4; i++) {
 		ctx.inst_addr = addr + i * 4;
@@ -1128,21 +1205,31 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 	}
 
 	/*
-	 * the continuation is the instruction after the window. it is reached with
-	 * an indirect branch, so the page is guarded and the landing pad rule
-	 * applies: br x17 stays when the attribute can be cleared, otherwise ret
-	 * x17 is used, which is a return and has no landing pad requirement
+	 * Continuation after the patched window: use BR X17 when the target page
+	 * is not BTI-guarded, otherwise RET X17 (zero PTE mutations).
 	 */
 	ctx.inst_addr = addr + h->window;
-	h->use_br_x17 = true;
-	if (hk_bti_guard_track(h, addr + h->window))
-		h->use_br_x17 = false;
+	h->use_br_x17 = !hk_addr_bti_guarded(addr + h->window);
 	ret = hk_relo_stub(&ctx, addr + h->window, h->use_br_x17);
 	if (ret)
 		goto err_guard;
 
-	/* 7 header words (with KCFI hash and orig landing pad) plus the moved instructions */
-	ret = hk_engine_write((void *)mem, tramp, ctx.count * 4 + 28);
+	/*
+	 * Populate freshly allocated trampoline before publishing any branch to it.
+	 * Writing directly when writable avoids redundant stop_machine() calls.
+	 */
+	{
+		size_t tramp_bytes = ctx.count * 4 + 28;
+
+		if (hk_va_writable(mem)) {
+			memcpy((void *)mem, tramp, tramp_bytes);
+			dsb(ish);
+			hk_flush_icache_range(mem, mem + tramp_bytes);
+			ret = 0;
+		} else {
+			ret = hk_engine_write((void *)mem, tramp, tramp_bytes);
+		}
+	}
 	if (ret)
 		goto err_guard;
 
@@ -1150,42 +1237,15 @@ static __nocfi int hk_inline_apply(struct hk_inline *h, const char *sym,
 
 	if (!pre) {
 		/*
-		 * the detour is written in one call, so a multi instruction window goes
-		 * through stop_machine: no core is running while the entry changes from
-		 * the caller's bytes to bti jc plus an absolute jump
+		 * Multi-instruction windows (8B or 20B) go through stop_machine /
+		 * aarch64_insn_patch_text so no CPU observes a half-patched
+		 * prologue (e.g. old paciasp at +0 followed by new `b` at +4).
 		 */
-		if (near_ok) {
-			/*
-			 * [B-RANGE] trampoline within +/-128MB: the entry needs only one b.
-			 * The cheapest patch: no bti landing pad, no literal pool,
-			 * a 4-byte window that even short wrappers like bti+mov+mov+b can hold.
-			 */
-			long delta = (long)(mem - addr);
-			u32 insn = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
-
-			detour[0] = insn;
-			ret = hk_engine_write((void *)addr, detour, 4);
-			if (ret) {
-				hk_engine_write((void *)addr, h->saved, h->window);
-				goto err_guard;
-			}
-		} else {
-			/*
-			 * trampoline too far: bti jc ; ldr x17,#8 ; br/ret x17 ; .quad mem
-			 * 20 bytes, so the window must be 5 instructions.
-			 */
-			detour[0] = HK_INS_BTI_JC;
-			detour[1] = HK_INS_LDR_X17;
-			detour[2] = HK_INS_RET_X17;
-			detour[3] = mem & 0xFFFFFFFF;
-			detour[4] = mem >> 32;
-			ret = hk_engine_write((void *)addr, detour, HK_INLINE_PATCH_LEN);
-			if (ret) {
-				hk_engine_write((void *)addr, h->saved, h->window);
-				goto err_guard;
-			}
+		ret = hk_inline_write_detour(h);
+		if (ret) {
+			hk_engine_write((void *)addr, h->saved, h->window);
+			goto err_guard;
 		}
-
 	}
 
 	kfree(tramp);
@@ -1198,14 +1258,13 @@ err_guard:
 	hk_exec_free(h->mem);
 	h->mem = NULL;
 	pr_warn("[lkmhook] inline %s failed %d\n", sym, ret);
-	err_free:
+err_free:
 	/* allocation moved before instruction fetch, so release it here or executable pages leak */
 	if (h->mem) {
 		hk_exec_free(h->mem);
 		h->mem = NULL;
 	}
 	kfree(tramp);
-	return ret;
 	return ret;
 }
 
@@ -1256,20 +1315,44 @@ __nocfi int hk_inline_hook(struct hk_inline *h, const char *sym,
 __nocfi int hk_inline_hook_addr_pre(struct hk_inline *h, const char *name,
 				unsigned long addr, unsigned long wrapper)
 {
+	unsigned long target = addr;
 	int ret;
 
 	if (!h || !name || !addr || !wrapper)
 		return -EINVAL;
 
-	ret = hk_inline_own(h, name, addr, HK_INLINE_PATCH_LEN);
+	/* Follow any leading thunk branch chain (e.g. CFI jump table stub). */
+	ret = hk_resolve_branch_chain(addr, &target);
+	if (ret)
+		return ret;
+	if (!hk_ker_addr_ok(target))
+		return -EINVAL;
+
+	ret = hk_inline_own(h, name, target, HK_INLINE_PATCH_LEN);
 	if (ret)
 		return ret;
 	mutex_lock(&g_inline_lock);
-	ret = hk_inline_apply(h, name, wrapper, addr, true);
+	ret = hk_inline_apply(h, name, wrapper, target, true);
 	mutex_unlock(&g_inline_lock);
 	if (ret)
 		hk_inline_release(h);
 	return ret;
+}
+
+void hk_inline_abort(struct hk_inline *h)
+{
+	if (!h)
+		return;
+	mutex_lock(&g_inline_lock);
+	hk_bti_guard_restore(h);
+	if (h->mem)
+		hk_exec_free(h->mem);
+	h->addr = 0;
+	h->orig = 0;
+	h->mem = NULL;
+	h->disabled = false;
+	mutex_unlock(&g_inline_lock);
+	hk_inline_release(h);
 }
 
 /*
@@ -1282,7 +1365,6 @@ __nocfi int hk_inline_hook_addr_pre(struct hk_inline *h, const char *name,
  */
 __nocfi int hk_inline_commit(struct hk_inline *h)
 {
-	u32 detour[HK_INLINE_ENTRY_MAX];
 	unsigned long mem;
 	int ret;
 
@@ -1291,19 +1373,7 @@ __nocfi int hk_inline_commit(struct hk_inline *h)
 
 	mem = (unsigned long)h->mem;
 	mutex_lock(&g_inline_lock);
-	if (h->window == 4) {
-		long delta = (long)(mem - h->addr);
-
-		detour[0] = 0x14000000u | ((u32)(delta >> 2) & 0x03FFFFFFu);
-		ret = hk_engine_write((void *)h->addr, detour, 4);
-	} else {
-		detour[0] = HK_INS_BTI_JC;
-		detour[1] = HK_INS_LDR_X17;
-		detour[2] = HK_INS_RET_X17;
-		detour[3] = mem & 0xFFFFFFFF;
-		detour[4] = mem >> 32;
-		ret = hk_engine_write((void *)h->addr, detour, HK_INLINE_PATCH_LEN);
-	}
+	ret = hk_inline_write_detour(h);
 	if (ret)
 		hk_engine_write((void *)h->addr, h->saved, h->window);
 	mutex_unlock(&g_inline_lock);
@@ -1697,6 +1767,8 @@ __nocfi int hk_inline_probe_addr(unsigned long addr, struct hk_inline_probe *out
 	u32 i;
 	int ret;
 
+	unsigned long target = addr;
+
 	if (!out)
 		return -EINVAL;
 	memset(out, 0, sizeof(*out));
@@ -1712,9 +1784,27 @@ __nocfi int hk_inline_probe_addr(unsigned long addr, struct hk_inline_probe *out
 		return 0;
 	}
 	out->addr = addr;
-	out->target = addr;
 
-	if (hk_read_code(addr, raw, sizeof(raw))) {
+	if (hk_follow_branch(addr, &target)) {
+		out->state = HK_INLINE_UNREADABLE;
+		out->reason = "entry not readable";
+		return 0;
+	}
+	if (!hk_ker_addr_ok(target)) {
+		out->state = HK_INLINE_UNSUPPORTED;
+		out->reason = "not a kernel address";
+		return 0;
+	}
+	out->target = target;
+
+	if (hk_inline_collide("addr", target, HK_INLINE_PATCH_LEN,
+			      &out->collide_addr)) {
+		out->state = HK_INLINE_COLLISION;
+		out->reason = "window owned by a live hook";
+		return 0;
+	}
+
+	if (hk_read_code(target, raw, sizeof(raw))) {
 		out->state = HK_INLINE_UNREADABLE;
 		out->reason = "entry not readable";
 		return 0;
@@ -1726,19 +1816,24 @@ __nocfi int hk_inline_probe_addr(unsigned long addr, struct hk_inline_probe *out
 	if (out->state != HK_INLINE_PLAIN)
 		return 0;
 
-	memset(&ctx, 0, sizeof(ctx));
-	ctx.dst = scratch;
-	ctx.src = raw;
-	ctx.tramp_start = addr;
-	ctx.tramp_end = addr + HK_INLINE_PATCH_LEN;
-	for (i = 0; i < HK_INLINE_ENTRY_MAX; i++) {
-		ctx.inst_addr = addr + i * 4;
-		ret = hk_relo_inst(&ctx, win[i]);
-		if (ret) {
-			out->state = HK_INLINE_UNSUPPORTED;
-			out->reason = "entry operand points into the patched window";
-			return 0;
+	{
+		u32 min_words = hk_addr_bti_guarded(target) ? 2 : 1;
+
+		memset(&ctx, 0, sizeof(ctx));
+		ctx.dst = scratch;
+		ctx.src = raw;
+		ctx.tramp_start = target;
+		ctx.tramp_end = target + min_words * 4;
+		for (i = 0; i < min_words; i++) {
+			ctx.inst_addr = target + i * 4;
+			ret = hk_relo_inst(&ctx, win[i]);
+			if (ret) {
+				out->state = HK_INLINE_UNSUPPORTED;
+				out->reason = "entry operand points into the patched window";
+				return 0;
+			}
 		}
+		out->patch_len = min_words * 4;
 	}
 
 	out->state = HK_INLINE_PLAIN;

@@ -140,3 +140,42 @@ void __nocfi seq_escape_mem(struct seq_file *m, const char *src, size_t len,
  * so only the 6.1+ seq_escape_mem lives here.
  */
 #endif
+
+/*
+ * Strict-kCFI-safe callbacks that vmlinux invokes via indirect function
+ * pointers (file_operations.read / dir_context.actor).
+ *
+ * This translation unit is compiled WITH -fsanitize=kcfi so both functions
+ * carry the compiler-generated 32-bit kCFI hash preambles matching vmlinux
+ * (generic_read_dir & filldir_t). Upstream Linux fs/libfs.c implements
+ * generic_read_dir() unconditionally as `return -EISDIR;`.
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) && \
+	LINUX_VERSION_CODE < KERNEL_VERSION(6, 19, 0)
+ssize_t generic_read_dir(struct file *filp, char __user *buf,
+			 size_t count, loff_t *ppos)
+{
+	(void)filp; (void)buf; (void)count; (void)ppos;
+	return -EISDIR;
+}
+#endif
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
+int vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
+			    int namelen, loff_t offset, u64 ino,
+			    unsigned int d_type)
+{
+	(void)ctx; (void)name; (void)namelen;
+	(void)offset; (void)ino; (void)d_type;
+	return 0;
+}
+#else
+bool vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
+			     int namelen, loff_t offset, u64 ino,
+			     unsigned int d_type)
+{
+	(void)ctx; (void)name; (void)namelen;
+	(void)offset; (void)ino; (void)d_type;
+	return true;
+}
+#endif

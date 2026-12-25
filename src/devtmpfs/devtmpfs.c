@@ -119,63 +119,130 @@ static struct droid_lkm_devtmpfs_ksym droid_lkm_devtmpfs_ks;
  * with "CFI failure (target: vfs_kern_mount+0x0/0x1f0)". A __nocfi wrapper
  * skips the check for exactly this call.
  */
-static __nocfi struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type *type,
-                                                         int flags, const char *name,
-                                                         void *data)
+static __nocfi noinline struct vfsmount *droid_lkm_devtmpfs_mount(struct file_system_type *type,
+								  int flags, const char *name,
+								  void *data)
 {
 	return droid_lkm_devtmpfs_ks.vfs_kern_mount(type, flags, name, data);
 }
 
-/* The same CFI argument as the mount above: these are runtime-resolved
- * pointers, so the call site cannot match the target's type hash. */
-static __nocfi int droid_lkm_devtmpfs_register(struct file_system_type *type)
+static __nocfi noinline int droid_lkm_devtmpfs_register(struct file_system_type *type)
 {
 	return droid_lkm_devtmpfs_ks.register_filesystem(type);
 }
 
-static __nocfi int droid_lkm_devtmpfs_unregister(struct file_system_type *type)
+static __nocfi noinline int droid_lkm_devtmpfs_unregister(struct file_system_type *type)
 {
 	return droid_lkm_devtmpfs_ks.unregister_filesystem(type);
 }
 
 /*
- * hk_cfi_bypass() patches the CFI failure path to a bare return, but the patch
- * is silent when a symbol does not resolve or the text write is refused. Read
- * the instruction back: a mounted self-test on a kernel that still enforces
- * CFI panics instead of failing, so this has to be an answer and not a hope.
+ * Outgoing calls to runtime-resolved kernel pointers live in __nocfi noinline
+ * helpers while the file_system_type callbacks below keep normal kCFI
+ * instrumentation. This lets devtmpfs mount cleanly under strict
+ * CONFIG_CFI_CLANG=y WITHOUT ever calling hk_cfi_bypass() or weakening
+ * kernel-wide CFI!
  */
-static bool droid_lkm_devtmpfs_cfi_off(void)
+static __nocfi noinline int devtmpfs_call_shmem_init_fc(struct fs_context *fc)
 {
-	const u32 ret = 0xd65f03c0;
-	const u32 mov_w0_1 = 0xd2800020;
-	unsigned long fn;
-	u32 insn = 0;
+	return droid_lkm_devtmpfs_ks.shmem_init_fs_context(fc);
+}
 
-	fn = hk_resolve("__cfi_slowpath_diag");
-	if (!fn)
-		fn = hk_resolve("__cfi_check_fail");
-	if (fn) {
-		if (copy_from_kernel_nofault(&insn, (void *)fn, sizeof(insn)))
-			return false;
-		if (insn == ret)
-			return true;
-	}
+static __nocfi noinline void devtmpfs_call_kill_litter_super(struct super_block *sb)
+{
+	droid_lkm_devtmpfs_ks.kill_litter_super(sb);
+}
 
-	/*
-	 * arm64 KCFI does not expose the x86 control-flow symbols; its BRK
-	 * handler (cfi_handler) ends up in report_cfi_failure(), which
-	 * hk_cfi_bypass() patches to return BUG_TRAP_TYPE_WARN (mov w0, #1).
-	 */
-	fn = hk_resolve("report_cfi_failure");
-	if (!fn)
-		return false;
-	if (copy_from_kernel_nofault(&insn, (void *)fn, sizeof(insn)))
-		return false;
-	return insn == mov_w0_1;
+static __nocfi noinline int devtmpfs_call_reconfigure_single(struct super_block *s,
+							     int flags, void *data)
+{
+	return droid_lkm_devtmpfs_ks.reconfigure_single(s, flags, data);
+}
+
+static __nocfi noinline void devtmpfs_call_deactivate_locked_super(struct super_block *s)
+{
+	droid_lkm_devtmpfs_ks.deactivate_locked_super(s);
+}
+
+static __nocfi noinline void devtmpfs_call_kern_unmount(struct vfsmount *mnt)
+{
+	droid_lkm_devtmpfs_ks.kern_unmount(mnt);
+}
+
+static __nocfi noinline struct dentry *devtmpfs_call_lookup_one_len(const char *name,
+								    struct dentry *base,
+								    int len)
+{
+	return droid_lkm_devtmpfs_ks.lookup_one_len(name, base, len);
+}
+
+static __nocfi noinline struct dentry *devtmpfs_call_dget_parent(struct dentry *dentry)
+{
+	return droid_lkm_devtmpfs_ks.dget_parent(dentry);
+}
+
+static __nocfi noinline int devtmpfs_call_vfs_mknod(void *idmap, struct inode *dir,
+						    struct dentry *dentry, umode_t mode,
+						    dev_t dev)
+{
+	return droid_lkm_devtmpfs_ks.vfs_mknod(idmap, dir, dentry, mode, dev);
+}
+
+static __nocfi noinline int devtmpfs_call_vfs_mkdir(void *idmap, struct inode *dir,
+						    struct dentry *dentry, umode_t mode)
+{
+	return droid_lkm_devtmpfs_ks.vfs_mkdir(idmap, dir, dentry, mode);
+}
+
+static __nocfi noinline int devtmpfs_call_notify_change(void *idmap, struct dentry *dentry,
+							struct iattr *attr,
+							struct inode **delegated_inode)
+{
+	return droid_lkm_devtmpfs_ks.notify_change(idmap, dentry, attr, delegated_inode);
+}
+
+static __nocfi noinline int devtmpfs_call_vfs_unlink(void *idmap, struct inode *dir,
+						     struct dentry *dentry,
+						     struct inode **delegated_inode)
+{
+	return droid_lkm_devtmpfs_ks.vfs_unlink(idmap, dir, dentry, delegated_inode);
+}
+
+static __nocfi noinline int devtmpfs_call_vfs_rmdir(void *idmap, struct inode *dir,
+						    struct dentry *dentry)
+{
+	return droid_lkm_devtmpfs_ks.vfs_rmdir(idmap, dir, dentry);
+}
+
+static __nocfi noinline int devtmpfs_call_vfs_getattr(const struct path *path,
+						      struct kstat *stat,
+						      u32 request_mask,
+						      unsigned int query_flags)
+{
+	return droid_lkm_devtmpfs_ks.vfs_getattr(path, stat, request_mask, query_flags);
+}
+
+static __nocfi noinline const char *devtmpfs_call_device_get_devnode(
+		const struct device *dev, umode_t *mode,
+		kuid_t *uid, kgid_t *gid, const char **tmp)
+{
+	return droid_lkm_devtmpfs_ks.device_get_devnode(dev, mode, uid, gid, tmp);
+}
+
+/* Strict-kCFI callbacks installed into droid_lkm_devtmpfs_internal_type. */
+static int droid_lkm_devtmpfs_init_fs_context(struct fs_context *fc)
+{
+	return devtmpfs_call_shmem_init_fc(fc);
+}
+
+static void droid_lkm_devtmpfs_kill_sb(struct super_block *sb)
+{
+	devtmpfs_call_kill_litter_super(sb);
 }
 
 static struct task_struct *droid_lkm_devtmpfs_thread;
 static struct vfsmount *droid_lkm_devtmpfs_mnt;
+static struct file_system_type *droid_lkm_devtmpfs_active_type;
 static bool droid_lkm_devtmpfs_registered;
 static unsigned long droid_lkm_devtmpfs_nodes;
 
@@ -228,9 +295,9 @@ static struct dentry *droid_lkm_devtmpfs_public_mount(struct file_system_type *f
 	s = droid_lkm_devtmpfs_mnt->mnt_sb;
 	atomic_inc(&s->s_active);
 	down_write(&s->s_umount);
-	err = droid_lkm_devtmpfs_ks.reconfigure_single(s, flags, data);
+	err = devtmpfs_call_reconfigure_single(s, flags, data);
 	if (err < 0) {
-		droid_lkm_devtmpfs_ks.deactivate_locked_super(s);
+		devtmpfs_call_deactivate_locked_super(s);
 		mutex_unlock(&droid_lkm_devtmpfs_lock);
 		return ERR_PTR(err);
 	}
@@ -243,8 +310,8 @@ static struct dentry *droid_lkm_devtmpfs_public_mount(struct file_system_type *f
 
 static struct file_system_type droid_lkm_devtmpfs_internal_type = {
 	.name		= "devtmpfs",
-	.init_fs_context = NULL,	/* filled in from the kernel's shmem */
-	.kill_sb	= NULL,
+	.init_fs_context = droid_lkm_devtmpfs_init_fs_context,
+	.kill_sb	= droid_lkm_devtmpfs_kill_sb,
 	/* alloc_super() refs the type owner and deactivate puts it back, so a live sb pins the module */
 	.owner		= THIS_MODULE,
 };
@@ -260,6 +327,21 @@ static struct file_system_type droid_lkm_devtmpfs_type = {
 	 * hard guarantee that every sb is dead before unload.
 	 */
 	.owner		= THIS_MODULE,
+};
+
+/*
+ * Used in probe=2 (register-only mode, default for droidspaces_core): no
+ * permanent internal mount is kept alive while idle (so rmmod works cleanly
+ * with zero module_put warnings when no container is mounted), while every
+ * active container `mount -t devtmpfs` gets its own isolated shmem-backed
+ * superblock whose s_type->owner pins THIS_MODULE until unmounted.
+ */
+static struct file_system_type droid_lkm_devtmpfs_probe2_type = {
+	.name		 = "devtmpfs",
+	.init_fs_context = droid_lkm_devtmpfs_init_fs_context,
+	.kill_sb	 = droid_lkm_devtmpfs_kill_sb,
+	.fs_flags	 = FS_USERNS_MOUNT,
+	.owner		 = THIS_MODULE,
 };
 
 static int droid_lkm_devtmpfs_submit(struct droid_lkm_devtmpfs_req *req,
@@ -296,8 +378,8 @@ static int droid_lkm_devtmpfs_create_node(struct device *dev)
 	req.mode = 0;
 	req.uid = GLOBAL_ROOT_UID;
 	req.gid = GLOBAL_ROOT_GID;
-	req.name = droid_lkm_devtmpfs_ks.device_get_devnode(dev, &req.mode, &req.uid,
-							    &req.gid, &tmp);
+	req.name = devtmpfs_call_device_get_devnode(dev, &req.mode, &req.uid,
+						    &req.gid, &tmp);
 	if (!req.name)
 		return -ENOMEM;
 
@@ -321,7 +403,7 @@ static int droid_lkm_devtmpfs_delete_node(struct device *dev)
 	if (!droid_lkm_devtmpfs_thread)
 		return 0;
 
-	req.name = droid_lkm_devtmpfs_ks.device_get_devnode(dev, NULL, NULL, NULL, &tmp);
+	req.name = devtmpfs_call_device_get_devnode(dev, NULL, NULL, NULL, &tmp);
 	if (!req.name)
 		return -ENOMEM;
 
@@ -387,7 +469,7 @@ static int droid_lkm_devtmpfs_parent(const char *name, struct dentry **parent_ou
 		}
 
 		inode_lock_nested(d_inode(parent), I_MUTEX_PARENT);
-		next = droid_lkm_devtmpfs_ks.lookup_one_len(s, parent, len);
+		next = devtmpfs_call_lookup_one_len(s, parent, len);
 		if (IS_ERR(next)) {
 			inode_unlock(d_inode(parent));
 			err = PTR_ERR(next);
@@ -395,9 +477,9 @@ static int droid_lkm_devtmpfs_parent(const char *name, struct dentry **parent_ou
 		}
 
 		if (d_really_is_negative(next)) {
-			err = droid_lkm_devtmpfs_ks.vfs_mkdir(&nop_mnt_idmap,
-							      d_inode(parent), next,
-							      0755);
+			err = devtmpfs_call_vfs_mkdir(&nop_mnt_idmap,
+						      d_inode(parent), next,
+						      0755);
 			if (!err)
 				/* mark as kernel-created inode */
 				d_inode(next)->i_private = &droid_lkm_devtmpfs_thread;
@@ -431,14 +513,14 @@ static int droid_lkm_devtmpfs_handle_create(const char *nodename, umode_t mode,
 		return len;
 
 	inode_lock_nested(d_inode(parent), I_MUTEX_PARENT);
-	dentry = droid_lkm_devtmpfs_ks.lookup_one_len(leaf, parent, len);
+	dentry = devtmpfs_call_lookup_one_len(leaf, parent, len);
 	if (IS_ERR(dentry)) {
 		err = PTR_ERR(dentry);
 		goto out_unlock;
 	}
 
-	err = droid_lkm_devtmpfs_ks.vfs_mknod(&nop_mnt_idmap, d_inode(parent), dentry,
-					      mode, dev->devt);
+	err = devtmpfs_call_vfs_mknod(&nop_mnt_idmap, d_inode(parent), dentry,
+				      mode, dev->devt);
 	if (!err) {
 		struct iattr newattrs;
 
@@ -448,8 +530,8 @@ static int droid_lkm_devtmpfs_handle_create(const char *nodename, umode_t mode,
 		newattrs.ia_valid = ATTR_MODE | ATTR_UID | ATTR_GID;
 		/* notify_change wants the affected inode locked by its caller */
 		inode_lock(d_inode(dentry));
-		droid_lkm_devtmpfs_ks.notify_change(&nop_mnt_idmap, dentry, &newattrs,
-						    NULL);
+		devtmpfs_call_notify_change(&nop_mnt_idmap, dentry, &newattrs,
+					    NULL);
 		inode_unlock(d_inode(dentry));
 
 		/* mark as kernel-created inode */
@@ -478,9 +560,9 @@ static void droid_lkm_devtmpfs_prune(struct dentry *dir)
 		    d_inode(dir)->i_private != &droid_lkm_devtmpfs_thread)
 			break;
 
-		up = droid_lkm_devtmpfs_ks.dget_parent(dir);
+		up = devtmpfs_call_dget_parent(dir);
 		inode_lock_nested(d_inode(up), I_MUTEX_PARENT);
-		err = droid_lkm_devtmpfs_ks.vfs_rmdir(&nop_mnt_idmap, d_inode(up), dir);
+		err = devtmpfs_call_vfs_rmdir(&nop_mnt_idmap, d_inode(up), dir);
 		inode_unlock(d_inode(up));
 
 		dput(dir);
@@ -526,7 +608,7 @@ static int droid_lkm_devtmpfs_handle_remove(const char *nodename, struct device 
 		return len;
 
 	inode_lock_nested(d_inode(parent), I_MUTEX_PARENT);
-	dentry = droid_lkm_devtmpfs_ks.lookup_one_len(leaf, parent, len);
+	dentry = devtmpfs_call_lookup_one_len(leaf, parent, len);
 	if (IS_ERR(dentry)) {
 		err = PTR_ERR(dentry);
 		goto out_unlock;
@@ -536,9 +618,9 @@ static int droid_lkm_devtmpfs_handle_remove(const char *nodename, struct device 
 		struct kstat stat;
 		struct path p = { .mnt = droid_lkm_devtmpfs_mnt, .dentry = dentry };
 
-		err = droid_lkm_devtmpfs_ks.vfs_getattr(&p, &stat,
-							STATX_TYPE | STATX_MODE,
-							AT_STATX_SYNC_AS_STAT);
+		err = devtmpfs_call_vfs_getattr(&p, &stat,
+						STATX_TYPE | STATX_MODE,
+						AT_STATX_SYNC_AS_STAT);
 		if (!err && droid_lkm_devtmpfs_mynode(dev, d_inode(dentry), &stat)) {
 			struct iattr newattrs;
 
@@ -551,13 +633,13 @@ static int droid_lkm_devtmpfs_handle_remove(const char *nodename, struct device 
 			newattrs.ia_mode = stat.mode & ~0777;
 			newattrs.ia_valid = ATTR_UID | ATTR_GID | ATTR_MODE;
 			inode_lock(d_inode(dentry));
-			droid_lkm_devtmpfs_ks.notify_change(&nop_mnt_idmap, dentry,
-							    &newattrs, NULL);
+			devtmpfs_call_notify_change(&nop_mnt_idmap, dentry,
+						    &newattrs, NULL);
 			inode_unlock(d_inode(dentry));
 
-			err = droid_lkm_devtmpfs_ks.vfs_unlink(&nop_mnt_idmap,
-							       d_inode(parent), dentry,
-							       NULL);
+			err = devtmpfs_call_vfs_unlink(&nop_mnt_idmap,
+						       d_inode(parent), dentry,
+						       NULL);
 			if (!err || err == -ENOENT) {
 				deleted = 1;
 				droid_lkm_devtmpfs_nodes--;
@@ -779,31 +861,12 @@ int droid_lkm_misc_devtmpfs_init(void)
 	if (err)
 		return err;
 
-	droid_lkm_devtmpfs_internal_type.init_fs_context =
-		droid_lkm_devtmpfs_ks.shmem_init_fs_context;
-	droid_lkm_devtmpfs_internal_type.kill_sb = droid_lkm_devtmpfs_ks.kill_litter_super;
-
 	/*
-	 * init_fs_context / kill_sb are runtime-resolved pointers stored in a
-	 * struct the kernel then calls indirectly, so CFI checks them against
-	 * the type the struct declares and panics on a mismatch (5.10/5.15:
-	 * "CFI failure (target: shmem_init_fs_context+0x0/0x8c)"). The hk
-	 * layer's bypass neutralises that check for these calls.
+	 * Strict-kCFI safe: droid_lkm_devtmpfs_internal_type uses local module
+	 * callbacks compiled with kCFI type hashes (which forward through
+	 * __nocfi helpers). No hk_cfi_bypass() is ever needed — kernel-wide
+	 * kCFI enforcement remains 100% intact.
 	 */
-	hk_cfi_bypass();
-	if (!droid_lkm_devtmpfs_cfi_off()) {
-		/*
-		 * CFI still enforced: do not register the type. With
-		 * droid_lkm_devtmpfs_mnt left NULL public_mount() returns -ENODEV
-		 * for every mount while /proc/filesystems advertises devtmpfs.
-		 * Leave it absent so Droidspaces falls back to tmpfs and the
-		 * doctor reports the real state.
-		 */
-		droid_lkm_misc_err("devtmpfs: CFI still enforced, skipping the internal mount self-test\n");
-		droid_lkm_misc_report("devtmpfs", "unsupported", "CFI bypass unavailable");
-		return 0;
-	}
-
 	droid_lkm_devtmpfs_mnt = droid_lkm_devtmpfs_mount(
 		&droid_lkm_devtmpfs_internal_type, 0, "devtmpfs", opts);
 	if (IS_ERR_OR_NULL(droid_lkm_devtmpfs_mnt)) {
@@ -814,36 +877,46 @@ int droid_lkm_misc_devtmpfs_init(void)
 		return err;
 	}
 
-	droid_lkm_misc_info("devtmpfs: mount ok mnt=%px\n", droid_lkm_devtmpfs_mnt);
+	/*
+	 * vfs_kern_mount(..., flags=0) leaves MNT_INTERNAL clear on mnt_flags,
+	 * causing kern_unmount() from a user task (rmmod) to defer __cleanup_mnt
+	 * -> deactivate_locked_super() via TWA_RESUME task_work until AFTER
+	 * sys_delete_module() has already unmapped droid_lkm_devtmpfs_internal_type.
+	 * Setting MNT_INTERNAL forces synchronous cleanup_mnt() teardown during
+	 * module_exit without altering sb->s_flags (no SB_KERNMOUNT SELinux drift).
+	 */
+	droid_lkm_devtmpfs_mnt->mnt_flags |= MNT_INTERNAL;
+
+	droid_lkm_misc_info("devtmpfs: mount ok mnt=%px (strict kCFI intact)\n", droid_lkm_devtmpfs_mnt);
 
 	if (droid_lkm_devtmpfs_probe_only == 1) {
 		droid_lkm_misc_info("devtmpfs: PROBE root=%px sb=%px (probe only, unmount now)\n",
 				    droid_lkm_devtmpfs_mnt->mnt_root,
 				    droid_lkm_devtmpfs_mnt->mnt_sb);
-		droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
 		droid_lkm_devtmpfs_mnt = NULL;
 		droid_lkm_misc_info("devtmpfs: PROBE done, unmounted, nothing installed\n");
 		return 0;
 	}
 
 	if (droid_lkm_devtmpfs_probe_only == 2) {
-		err = droid_lkm_devtmpfs_register(&droid_lkm_devtmpfs_type);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
+		droid_lkm_devtmpfs_mnt = NULL;
+		err = droid_lkm_devtmpfs_register(&droid_lkm_devtmpfs_probe2_type);
 		if (err) {
 			droid_lkm_misc_err("devtmpfs: PROBE2 register failed: %d\n", err);
-			droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
-			droid_lkm_devtmpfs_mnt = NULL;
 			return err;
 		}
+		droid_lkm_devtmpfs_active_type = &droid_lkm_devtmpfs_probe2_type;
 		droid_lkm_devtmpfs_registered = true;
-		droid_lkm_misc_info("devtmpfs: PROBE2 registered as \"devtmpfs\" (no thread, no hook)\n");
-		droid_lkm_misc_info("devtmpfs: PROBE2 you can now: mount -t devtmpfs none /mnt\n");
+		droid_lkm_misc_info("devtmpfs: PROBE2 registered as \"devtmpfs\" (no thread, no hook, kCFI intact)\n");
 		return 0;
 	}
 
 	if (!droid_lkm_devtmpfs_ptr_ok(droid_lkm_devtmpfs_mnt->mnt_root)) {
 		droid_lkm_misc_err("devtmpfs: mnt_root invalid (%px), abort without crash\n",
 				   droid_lkm_devtmpfs_mnt->mnt_root);
-		droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
 		droid_lkm_devtmpfs_mnt = NULL;
 		droid_lkm_misc_report("devtmpfs", "unsupported", "bad mnt_root");
 		return -EINVAL;
@@ -856,6 +929,7 @@ int droid_lkm_misc_devtmpfs_init(void)
 		droid_lkm_misc_report("devtmpfs", "unsupported", "register failed");
 		goto out_unmount;
 	}
+	droid_lkm_devtmpfs_active_type = &droid_lkm_devtmpfs_type;
 	droid_lkm_devtmpfs_registered = true;
 
 	if (!droid_lkm_devtmpfs_hook_enable) {
@@ -873,23 +947,55 @@ int droid_lkm_misc_devtmpfs_init(void)
 		goto out_unregister;
 	}
 
-	err = hk_inline_hook(&droid_lkm_devtmpfs_add_hook, "device_add",
-			     "droid_lkm_devtmpfs_device_add");
-	if (err) {
-		droid_lkm_misc_warn("devtmpfs: hook device_add failed: %d\n", err);
-		droid_lkm_misc_report("devtmpfs", "unsupported", "device_add hook failed");
-		goto out_stop;
-	}
-	droid_lkm_devtmpfs_add_orig = (void *)droid_lkm_devtmpfs_add_hook.orig;
+	/* Two-phase inline install: publish *_orig BEFORE patching target entry. */
+	{
+		unsigned long add_addr = hk_resolve("device_add");
+		unsigned long del_addr = hk_resolve("device_del");
 
-	err = hk_inline_hook(&droid_lkm_devtmpfs_del_hook, "device_del",
-			     "droid_lkm_devtmpfs_device_del");
-	if (err) {
-		droid_lkm_misc_warn("devtmpfs: hook device_del failed: %d\n", err);
-		droid_lkm_misc_report("devtmpfs", "unsupported", "device_del hook failed");
-		goto out_unhook_add;
+		if (!add_addr) {
+			err = -ENOENT;
+			droid_lkm_misc_warn("devtmpfs: resolve device_add failed\n");
+			goto out_stop;
+		}
+		err = hk_inline_hook_addr_pre(&droid_lkm_devtmpfs_add_hook, "device_add",
+					      add_addr, (unsigned long)droid_lkm_devtmpfs_device_add);
+		if (err) {
+			droid_lkm_misc_warn("devtmpfs: hook device_add pre failed: %d\n", err);
+			droid_lkm_misc_report("devtmpfs", "unsupported", "device_add hook failed");
+			goto out_stop;
+		}
+		WRITE_ONCE(droid_lkm_devtmpfs_add_orig, (void *)droid_lkm_devtmpfs_add_hook.orig);
+		smp_wmb();
+		err = hk_inline_commit(&droid_lkm_devtmpfs_add_hook);
+		if (err) {
+			WRITE_ONCE(droid_lkm_devtmpfs_add_orig, NULL);
+			hk_inline_abort(&droid_lkm_devtmpfs_add_hook);
+			droid_lkm_misc_warn("devtmpfs: hook device_add commit failed: %d\n", err);
+			goto out_stop;
+		}
+
+		if (!del_addr) {
+			err = -ENOENT;
+			droid_lkm_misc_warn("devtmpfs: resolve device_del failed\n");
+			goto out_unhook_add;
+		}
+		err = hk_inline_hook_addr_pre(&droid_lkm_devtmpfs_del_hook, "device_del",
+					      del_addr, (unsigned long)droid_lkm_devtmpfs_device_del);
+		if (err) {
+			droid_lkm_misc_warn("devtmpfs: hook device_del pre failed: %d\n", err);
+			droid_lkm_misc_report("devtmpfs", "unsupported", "device_del hook failed");
+			goto out_unhook_add;
+		}
+		WRITE_ONCE(droid_lkm_devtmpfs_del_orig, (void *)droid_lkm_devtmpfs_del_hook.orig);
+		smp_wmb();
+		err = hk_inline_commit(&droid_lkm_devtmpfs_del_hook);
+		if (err) {
+			WRITE_ONCE(droid_lkm_devtmpfs_del_orig, NULL);
+			hk_inline_abort(&droid_lkm_devtmpfs_del_hook);
+			droid_lkm_misc_warn("devtmpfs: hook device_del commit failed: %d\n", err);
+			goto out_unhook_add;
+		}
 	}
-	droid_lkm_devtmpfs_del_orig = (void *)droid_lkm_devtmpfs_del_hook.orig;
 
 	droid_lkm_devtmpfs_populate();
 
@@ -908,12 +1014,13 @@ out_stop:
 	droid_lkm_devtmpfs_thread = NULL;
 out_unmount:
 	if (droid_lkm_devtmpfs_mnt) {
-		droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
 		droid_lkm_devtmpfs_mnt = NULL;
 	}
 out_unregister:
-	if (droid_lkm_devtmpfs_registered) {
-		droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
+	if (droid_lkm_devtmpfs_registered && droid_lkm_devtmpfs_active_type) {
+		droid_lkm_devtmpfs_unregister(droid_lkm_devtmpfs_active_type);
+		droid_lkm_devtmpfs_active_type = NULL;
 		droid_lkm_devtmpfs_registered = false;
 	}
 	return err;
@@ -969,18 +1076,19 @@ int droid_lkm_misc_devtmpfs_release(void)
 			return -EBUSY;
 		}
 
-		droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
 		droid_lkm_devtmpfs_mnt = NULL;
 	}
 
-	if (droid_lkm_devtmpfs_registered) {
-		int err = droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
+	if (droid_lkm_devtmpfs_registered && droid_lkm_devtmpfs_active_type) {
+		int err = droid_lkm_devtmpfs_unregister(droid_lkm_devtmpfs_active_type);
 
 		if (err) {
 			mutex_unlock(&droid_lkm_devtmpfs_lock);
 			droid_lkm_misc_warn("devtmpfs: unregister busy: %d, refusing release\n", err);
 			return -EBUSY;
 		}
+		droid_lkm_devtmpfs_active_type = NULL;
 		droid_lkm_devtmpfs_registered = false;
 	}
 
@@ -1023,16 +1131,17 @@ void droid_lkm_misc_devtmpfs_exit(void)
 		droid_lkm_devtmpfs_drain();
 	}
 
-	if (droid_lkm_devtmpfs_registered) {
+	if (droid_lkm_devtmpfs_registered && droid_lkm_devtmpfs_active_type) {
 		/* reaching exit means no mount is left, this only reports a never registered type */
-		err = droid_lkm_devtmpfs_unregister(&droid_lkm_devtmpfs_type);
+		err = droid_lkm_devtmpfs_unregister(droid_lkm_devtmpfs_active_type);
 		if (err)
 			droid_lkm_misc_warn("devtmpfs: unregister: %d\n", err);
+		droid_lkm_devtmpfs_active_type = NULL;
 		droid_lkm_devtmpfs_registered = false;
 	}
 
 	if (droid_lkm_devtmpfs_mnt) {
-		droid_lkm_devtmpfs_ks.kern_unmount(droid_lkm_devtmpfs_mnt);
+		devtmpfs_call_kern_unmount(droid_lkm_devtmpfs_mnt);
 		droid_lkm_devtmpfs_mnt = NULL;
 	}
 

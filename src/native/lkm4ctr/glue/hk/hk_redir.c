@@ -262,6 +262,7 @@ int hk_redir_install(struct hk_redir *r, const char *sym, const char *repl_sym,
 		r->addr = r->u.text.addr;
 		r->orig = r->u.text.orig;
 		r->live = true;
+		pr_info("[lkmhook] %s via inline\n", sym);
 		return 0;
 #endif
 	}
@@ -277,6 +278,7 @@ int hk_redir_install(struct hk_redir *r, const char *sym, const char *repl_sym,
 	if (ret)
 		return ret;
 	r->name = sym;
+	pr_info("[lkmhook] %s via kprobe%s\n", sym, r->pin ? " (pinned)" : "");
 	return 0;
 }
 
@@ -327,7 +329,17 @@ int hk_redir_remove(struct hk_redir *r)
 		 * entry in the marker. the grace period is what it takes for that core
 		 * to be out, the same wait hk_inline does before it frees a trampoline
 		 */
-		hk_wait_tasks_rcu();
+		if (!hk_wait_tasks_rcu()) {
+			/*
+			 * no grace period to prove that core left. destroying the marker
+			 * now would let it erase from a freed xarray, so keep it: the
+			 * pending entry holds this module's memory and blocks rmmod until
+			 * a retry gets a real grace period
+			 */
+			r->pending = true;
+			hk_redir_stuck();
+			return -EBUSY;
+		}
 	}
 
 	xa_destroy(&r->tasks);

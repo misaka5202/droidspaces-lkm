@@ -225,9 +225,9 @@ static int (*droid_security_inode_killpriv_fn)(struct user_namespace *,
 					       struct dentry *);
 static int (*droid_security_inode_permission_fn)(struct inode *, int);
 
-static void droid_hook_generic_fillattr(struct user_namespace *mnt_userns,
-					struct inode *inode,
-					struct kstat *stat)
+static void __nocfi droid_hook_generic_fillattr(struct user_namespace *mnt_userns,
+						struct inode *inode,
+						struct kstat *stat)
 {
 	if (!droid_idmap_inode_mapped(mnt_userns, inode)) {
 		real_generic_fillattr(mnt_userns, inode, stat);
@@ -298,8 +298,8 @@ static int droid_idmap_permission(struct user_namespace *mnt_userns,
 	return -EACCES;
 }
 
-static int droid_hook_generic_permission(struct user_namespace *mnt_userns,
-					 struct inode *inode, int mask)
+static int __nocfi droid_hook_generic_permission(struct user_namespace *mnt_userns,
+						 struct inode *inode, int mask)
 {
 	if (!droid_idmap_inode_mapped(mnt_userns, inode))
 		return real_generic_permission(mnt_userns, inode, mask);
@@ -312,8 +312,8 @@ static int droid_hook_generic_permission(struct user_namespace *mnt_userns,
  * lookup.  Hook the out-of-line inode_permission() and do the mapped checks
  * here for idmapped mounts.
  */
-static int droid_hook_inode_permission(struct user_namespace *mnt_userns,
-				       struct inode *inode, int mask)
+static int __nocfi droid_hook_inode_permission(struct user_namespace *mnt_userns,
+					       struct inode *inode, int mask)
 {
 	int ret;
 
@@ -364,17 +364,17 @@ static bool droid_idmap_owner_or_capable(struct user_namespace *mnt_userns,
 	return ns_capable(ns, CAP_FOWNER);
 }
 
-static bool droid_hook_inode_owner_or_capable(struct user_namespace *mnt_userns,
-					      const struct inode *inode)
+static bool __nocfi droid_hook_inode_owner_or_capable(struct user_namespace *mnt_userns,
+						      const struct inode *inode)
 {
 	if (!droid_idmap_inode_mapped(mnt_userns, (struct inode *)inode))
 		return real_inode_owner_or_capable(mnt_userns, inode);
 	return droid_idmap_owner_or_capable(mnt_userns, inode);
 }
 
-static void droid_hook_inode_init_owner(struct user_namespace *mnt_userns,
-					struct inode *inode,
-					const struct inode *dir, umode_t mode)
+static void __nocfi droid_hook_inode_init_owner(struct user_namespace *mnt_userns,
+						struct inode *inode,
+						const struct inode *dir, umode_t mode)
 {
 	uid_t uid;
 	gid_t gid;
@@ -442,9 +442,9 @@ static bool droid_idmap_chgrp_ok(struct user_namespace *mnt_userns,
 	return false;
 }
 
-static int droid_hook_setattr_prepare(struct user_namespace *mnt_userns,
-				      struct dentry *dentry,
-				      struct iattr *attr)
+static int __nocfi droid_hook_setattr_prepare(struct user_namespace *mnt_userns,
+					      struct dentry *dentry,
+					      struct iattr *attr)
 {
 	struct inode *inode = d_inode(dentry);
 	unsigned int ia_valid = attr->ia_valid;
@@ -505,9 +505,9 @@ kill_priv:
 	return 0;
 }
 
-static void droid_hook_setattr_copy(struct user_namespace *mnt_userns,
-				    struct inode *inode,
-				    const struct iattr *attr)
+static void __nocfi droid_hook_setattr_copy(struct user_namespace *mnt_userns,
+					    struct inode *inode,
+					    const struct iattr *attr)
 {
 	unsigned int ia_valid = attr->ia_valid;
 	struct user_namespace *fs_userns;
@@ -564,8 +564,8 @@ static inline bool droid_setattr_vfsgid(struct iattr *attr, kgid_t kgid)
 	return true;
 }
 
-static int droid_hook_chown_common(const struct path *path, uid_t user,
-				   gid_t group)
+static int __nocfi droid_hook_chown_common(const struct path *path, uid_t user,
+					   gid_t group)
 {
 	struct inode *inode = path->dentry->d_inode;
 	struct inode *delegated_inode = NULL;
@@ -620,7 +620,7 @@ retry_deleg:
 #endif /* DROID_IDMAP_VFS_BUILT */
 
 #if DROID_IDMAP_VFS_BUILT && defined(CONFIG_ARM64)
-static long droid_mount_setattr_idmap(const struct pt_regs *regs)
+static long __nocfi droid_mount_setattr_idmap(const struct pt_regs *regs)
 {
 	unsigned long fd = regs->regs[0];
 	const char __user *path = (const char __user *)regs->regs[1];
@@ -814,7 +814,7 @@ static const char * const droid_chown_common_names[] = {
 };
 
 #if defined(CONFIG_ARM64)
-static long droid_hook_mount_setattr(const struct pt_regs *regs)
+static long __nocfi droid_hook_mount_setattr(const struct pt_regs *regs)
 {
 	struct mount_attr attr;
 

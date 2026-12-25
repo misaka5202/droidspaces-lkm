@@ -34,10 +34,10 @@ typedef int (*vns_proc_pid_status_fn_t)(struct seq_file *m,
 
 static vns_proc_pid_status_fn_t vns_proc_pid_status_real;
 
-static int vendor_kernel_hook_proc_pid_status(struct seq_file *m,
-					      struct pid_namespace *ns,
-					      struct pid *pid,
-					      struct task_struct *task)
+static int __nocfi vendor_kernel_hook_proc_pid_status(struct seq_file *m,
+						      struct pid_namespace *ns,
+						      struct pid *pid,
+						      struct task_struct *task)
 {
 	int ret, g;
 

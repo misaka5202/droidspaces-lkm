@@ -34,6 +34,7 @@ LKM4CTR_GLUE_OBJS := \
 	$(LKM4CTR)/glue/helper.sh.o \
 	$(LKM4CTR)/glue/readme.txt.o \
 	$(LKM4CTR)/glue/shadow_hijack.o \
+	$(LKM4CTR)/glue/droid_syscall_table.o \
 	$(LKM4CTR)/glue/droid_shadow_inline.o \
 	$(LKM4CTR)/glue/droid_vendor_hooks.o \
 	$(LKM4CTR)/glue/vendor_kernel_ipc_syscalls.o \

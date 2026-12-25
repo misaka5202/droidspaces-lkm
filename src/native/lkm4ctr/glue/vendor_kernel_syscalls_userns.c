@@ -455,6 +455,9 @@ static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 
 	if (!cap_raised(current_cred()->cap_effective, CAP_SETGID))
 		return -EPERM;
+	/* Match upstream may_setgroups() (CVE-2014-8989): honor /proc/<pid>/setgroups deny. */
+	if (!(ns->flags & USERNS_SETGROUPS_ALLOWED))
+		return -EPERM;
 	if ((unsigned)gidsetsize > NGROUPS_MAX)
 		return -EINVAL;
 
@@ -475,7 +478,14 @@ static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 	}
 	ret = vns_set_current_groups(gi);
 out:
-	vns_groups_free(gi);
+	/*
+	 * vns_set_current_groups() took a reference on gi (usage went 1 -> 2).
+	 * Always drop our caller reference using put_group_info() semantics;
+	 * calling vns_groups_free(gi) directly caused a deterministic UAF /
+	 * double-free once current->cred was released!
+	 */
+	if (atomic_dec_and_test(&gi->usage))
+		vns_groups_free(gi);
 	return ret;
 }
 

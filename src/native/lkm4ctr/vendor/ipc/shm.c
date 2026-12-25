@@ -1847,12 +1847,20 @@ static long do_shmat(int shmid, char __user *shmaddr, int shmflg,
 		goto out_nattch;
 	}
 
+	if (!try_module_get(THIS_MODULE)) {
+		err = -ENODEV;
+		kfree(sfd);
+		fput(base);
+		goto out_nattch;
+	}
+
 	file = alloc_file_clone(base, f_flags,
 			  is_file_hugepages(base) ?
 				&shm_file_operations_huge :
 				&shm_file_operations);
 	err = PTR_ERR(file);
 	if (IS_ERR(file)) {
+		module_put(THIS_MODULE);
 		kfree(sfd);
 		fput(base);
 		goto out_nattch;

@@ -180,7 +180,10 @@ struct shadow_hook {
 	 */
 	struct hk_inline	inline_hook;
 	bool			inline_active;
-	struct kprobe		kp;		/* used only when inline fails */
+	bool			sct_active;
+	int			sct_slot;
+	unsigned int		sct_nr;
+	struct kprobe		kp;		/* used only when sct & inline fail */
 #endif
 	bool			installed;
 	struct kretprobe	retprobe;

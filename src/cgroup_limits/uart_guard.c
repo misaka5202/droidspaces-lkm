@@ -51,12 +51,14 @@
  * fails only if neither can be hooked.
  */
 
+#include <linux/bits.h>
 #include <linux/kernel.h>
 #include <linux/kprobes.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/sched.h>
 #include <linux/tty.h>
+#include <linux/uaccess.h>
 #include <linux/vmalloc.h>
 
 /* the low bits of mutex owner are flags (WAITERS/HANDOFF/PICKUP); masked, it is a task_struct* */
@@ -69,22 +71,25 @@ MODULE_PARM_DESC(debug, "unused");
 
 static bool uart_guard_bad_port(struct tty_port *port)
 {
-	unsigned long owner, task;
+	unsigned long owner = 0, task;
+	unsigned long paddr = (unsigned long)port;
 
-	if (!port)
-		return true;
-
-	/* tty_port is kmalloc'ed, so it must be in the direct map */
-	if (!virt_addr_valid((void *)port))
+	/*
+	 * Bit 55 is the architectural ARM64 TTBR1 selector across all kernel
+	 * VA sizes (39/42/47/48/52-bit LVA); copy_from_kernel_nofault() below
+	 * safely rejects unmapped TTBR1 addresses.
+	 */
+	if (!paddr || !(paddr & BIT_ULL(55)))
 		return true;
 
 	/*
-	 * Confirm port itself is addressable before reading owner; virt_addr_valid() above did that.
-	 * Only 8 bytes are read, so a port pointing at freed memory does not crash (the page stays mapped).
+	 * Safely read mutex.owner regardless of whether tty_port lives in
+	 * linear kmalloc memory, vmalloc, or module static data.
 	 */
-	owner = atomic_long_read(&port->mutex.owner);
-	task = owner & ~UART_GUARD_OWNER_FLAGS;
+	if (copy_from_kernel_nofault(&owner, &port->mutex.owner, sizeof(owner)))
+		return true;
 
+	task = owner & ~UART_GUARD_OWNER_FLAGS;
 	if (task && !virt_addr_valid((void *)task))
 		return true;
 

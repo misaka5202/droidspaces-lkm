@@ -63,7 +63,7 @@ typedef struct vm_struct *(*find_vm_area_fn)(const void *addr);
 #define HK_WALK_PUD 2
 #define HK_WALK_P4D 3
 
-static unsigned long *hk_dst_pte(unsigned long addr);
+static __maybe_unused unsigned long *hk_dst_pte(unsigned long addr);
 /*
  * the range the kernel translates arithmetically when it patches: is_image_text is
  * core_kernel_text, which is text and nothing else. rodata and data are not in it
@@ -184,8 +184,6 @@ void hk_patch_init(void)
 
 	fn = hk_resolve("caches_clean_inval_pou");
 	if (!fn)
-		fn = hk_resolve("dcache_clean_inval_poc");
-	if (!fn)
 		fn = hk_resolve("__flush_icache_range");
 	if (fn && hk_ker_addr_ok(fn))
 		g_clean_inval = (clean_inval_fn)fn;
@@ -249,16 +247,17 @@ static __nocfi noinline int call_clean_inval(unsigned long start,
 	if (!g_clean_inval) {
 		fn = hk_resolve("caches_clean_inval_pou");
 		if (!fn)
-			fn = hk_resolve("dcache_clean_inval_poc");
-		if (!fn)
 			fn = hk_resolve("__flush_icache_range");
-		if (!fn) {
-			pr_warn("[lkmhook] no cache clean fn, the write is refused\n");
-			return -ENOENT;
-		}
-		g_clean_inval = (clean_inval_fn)fn;
+		if (fn && hk_ker_addr_ok(fn))
+			g_clean_inval = (clean_inval_fn)fn;
 	}
-	g_clean_inval(start, end);
+	if (g_clean_inval) {
+		g_clean_inval(start, end);
+		isb();
+		return 0;
+	}
+	/* Full ctr_el0-based DC CVAU + IC IVAU fallback (never drops I-cache). */
+	hk_flush_icache_range(start, end);
 	return 0;
 }
 
@@ -290,7 +289,7 @@ static __nocfi noinline int call_set_fixmap(unsigned long idx,
  * whatever paging levels the running kernel was built with. a block mapping at
  * any level means there is no pte to read and the gate refuses
  */
-static unsigned long *hk_dst_pte(unsigned long addr)
+static __maybe_unused unsigned long *hk_dst_pte(unsigned long addr)
 {
 	struct mm_struct *mm;
 	pgd_t *pgd;
@@ -610,6 +609,19 @@ static int hk_patch_slot_run(unsigned long addr, const void *src, size_t len,
 
 		if (nofault) {
 			ret = (int)call_nofault_write((void *)dst, src, chunk);
+		} else if (chunk == 8 && ((dst | (unsigned long)src) & 7) == 0) {
+			/* Single-copy atomic 64-bit store for table pointers. */
+			u64 val64;
+
+			memcpy(&val64, src, sizeof(val64));
+			WRITE_ONCE(*(u64 *)dst, val64);
+			dsb(ish);
+		} else if (chunk == 4 && ((dst | (unsigned long)src) & 3) == 0) {
+			u32 val32;
+
+			memcpy(&val32, src, sizeof(val32));
+			WRITE_ONCE(*(u32 *)dst, val32);
+			dsb(ish);
 		} else {
 			memcpy((void *)dst, src, chunk);
 			dsb(ish);
@@ -622,7 +634,6 @@ static int hk_patch_slot_run(unsigned long addr, const void *src, size_t len,
 		ret = call_clean_inval(addr, addr + chunk);
 		if (ret)
 			break;
-		hk_flush_icache(addr);
 
 		src += chunk;
 		addr += chunk;
@@ -665,7 +676,7 @@ typedef struct module *(*hk_module_address_fn)(unsigned long addr);
  * constant of this module and does not have to be the one the running kernel
  * mapped its fixmap window with
  */
-static bool hk_is_module_addr(unsigned long addr)
+static __maybe_unused bool hk_is_module_addr(unsigned long addr)
 {
 	static hk_module_address_fn fn;
 	static bool tried;
@@ -794,11 +805,7 @@ static __nocfi int hk_insn_write_run(unsigned long addr, const void *src,
 	cpus_read_unlock();
 	if (ret)
 		return ret;
-	ret = call_clean_inval(start, start + len);
-	if (ret)
-		return ret;
-	hk_flush_icache(start);
-	return 0;
+	return call_clean_inval(start, start + len);
 }
 
 /*
@@ -1150,6 +1157,60 @@ int hk_write_fixmap_by(void *dst, const void *src, size_t len,
 int hk_write_fixmap(void *dst, const void *src, size_t len)
 {
 	return hk_write_fixmap_by(dst, src, len, NULL);
+}
+
+/*
+ * Single-copy atomic 64-bit store to a read-only kernel data pointer
+ * (e.g. sys_call_table[nr]). On ARMv8-A an aligned 64-bit STR/LDR to normal
+ * memory is architecturally single-copy atomic, so patching a data pointer via
+ * our private fixmap alias under g_patch_lock + cpus_read_lock() requires
+ * neither stop_machine() nor I-cache invalidation. Multi-instruction .text
+ * patches must still go through hk_write_fixmap / aarch64_insn_patch_text.
+ */
+int hk_write_data64(u64 *dst, u64 val)
+{
+	unsigned long addr = (unsigned long)dst;
+	unsigned long phys;
+	unsigned long alias;
+	int idx;
+	int ret;
+
+	if (!dst || (addr & 7))
+		return -EINVAL;
+
+	if (hk_va_writable(addr)) {
+		WRITE_ONCE(*dst, val);
+		dsb(ish);
+		return 0;
+	}
+
+	mutex_lock(&g_patch_lock);
+	ret = hk_patch_slot_index(&idx);
+	if (ret) {
+		mutex_unlock(&g_patch_lock);
+		return ret;
+	}
+
+	cpus_read_lock();
+	phys = hk_va_walk_pa(addr);
+	if (!phys) {
+		ret = -ENOENT;
+		goto out_unlock;
+	}
+
+	ret = call_set_fixmap(idx, phys & PAGE_MASK, PAGE_KERNEL);
+	if (ret)
+		goto out_unlock;
+
+	alias = __fix_to_virt(idx) + (phys & ~PAGE_MASK);
+	WRITE_ONCE(*(u64 *)alias, val);
+	dsb(ish);
+	call_set_fixmap(idx, 0, __pgprot(0));
+
+out_unlock:
+	cpus_read_unlock();
+	mutex_unlock(&g_patch_lock);
+	return ret;
 }
 
 /*

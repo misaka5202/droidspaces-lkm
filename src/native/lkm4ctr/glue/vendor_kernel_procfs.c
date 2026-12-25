@@ -775,20 +775,16 @@ static const struct vns_proc_ns_extra vns_proc_ns_extras[] = {
 	{ VNS_PROC_NS_USER_NAME,		vns_proc_ns_extra_user_active },
 };
 
+/* Defined in droid_trim_symbols.c (compiled WITH kCFI) so vmlinux's dir_emit()
+ * kCFI check on struct dir_context.actor passes under strict CONFIG_CFI_CLANG. */
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
-static int vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
+extern int vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
 				   int namelen, loff_t offset, u64 ino,
-				   unsigned int d_type)
-{
-	return 0;
-}
+				   unsigned int d_type);
 #else
-static bool vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
+extern bool vns_proc_ns_probe_actor(struct dir_context *ctx, const char *name,
 				    int namelen, loff_t offset, u64 ino,
-				    unsigned int d_type)
-{
-	return true;
-}
+				    unsigned int d_type);
 #endif
 
 static loff_t vns_proc_ns_native_end_get(struct file *file)

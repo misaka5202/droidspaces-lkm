@@ -43,6 +43,13 @@ struct hk_kprobe {
 int hk_kprobe_install(struct hk_kprobe *h, const char *sym,
 		      kprobe_pre_handler_t pre);
 /*
+ * Third resolution path: resolve a symbol through the kernel's own table
+ * walker by registering a throw-away kprobe on it. 0 when the name does not
+ * resolve, when a probe cannot be registered, or when the caller is atomic
+ * (registering a probe may sleep).
+ */
+unsigned long hk_kprobe_lookup(const char *name);
+/*
  * the same for a target the caller holds as an address: a table entry it read
  * itself, or a function whose name it does not want the resolver to see. addr has
  * to be kernel or module text, which is the same gate the kernel asks, and every
