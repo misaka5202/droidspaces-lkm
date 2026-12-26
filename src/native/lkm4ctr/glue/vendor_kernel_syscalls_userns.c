@@ -55,6 +55,10 @@
 #include "shadow_hook.h"
 #include "lkm4ctr_log.h"
 
+#ifndef USERNS_SETGROUPS_ALLOWED
+#define USERNS_SETGROUPS_ALLOWED 1UL
+#endif
+
 static long (*real_sys_getuid)(const struct pt_regs *regs);
 static long (*real_sys_geteuid)(const struct pt_regs *regs);
 static long (*real_sys_getgid)(const struct pt_regs *regs);
@@ -463,12 +467,14 @@ static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 
 	if (!cap_raised(current_cred()->cap_effective, CAP_SETGID))
 		return -EPERM;
+	if (!(ns->flags & USERNS_SETGROUPS_ALLOWED))
+		return -EPERM;
 	if ((unsigned)gidsetsize > NGROUPS_MAX)
 		return -EINVAL;
 
 	gi = vns_groups_alloc(gidsetsize);
-	if (!gi)
-		return -ENOMEM;
+	if (IS_ERR_OR_NULL(gi))
+		return IS_ERR(gi) ? PTR_ERR(gi) : -ENOMEM;
 	for (i = 0; i < gidsetsize; i++) {
 		if (get_user(gid, grouplist + i)) {
 			ret = -EFAULT;
@@ -483,7 +489,7 @@ static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 	}
 	ret = vns_set_current_groups(gi);
 out:
-	vns_groups_free(gi);
+	put_group_info(gi);
 	return ret;
 }
 
