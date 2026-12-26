@@ -41,4 +41,3 @@ else:
 
 matrix = {'include': [{'kmi': k, 'digest': DDK_DIGESTS[k]} for k in items]}
 print(json.dumps(matrix))
-"""
