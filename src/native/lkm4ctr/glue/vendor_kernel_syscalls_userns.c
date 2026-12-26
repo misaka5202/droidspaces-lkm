@@ -453,6 +453,8 @@ static long vendor_kernel_hook_setresgid(const struct pt_regs *regs)
  * translated groups through set_current_groups() instead.
  */
 static void __nocfi vns_put_group_info(struct group_info *gi);
+
+static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 {
 	struct user_namespace *ns = vns_current_user_ns();
 	int gidsetsize = (int)vns_userns_arg0(regs);

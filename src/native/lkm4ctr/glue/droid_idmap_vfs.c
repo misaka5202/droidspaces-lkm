@@ -676,7 +676,7 @@ retry_deleg:
  * Uses the exported fget_raw() when available; falls back to a direct
  * fdtable lookup under RCU on vendor kernels that do not export it.
  */
-static struct file *droid_fget_raw(unsigned int fd)
+static struct file *__nocfi droid_fget_raw(unsigned int fd)
 {
 	struct file *f;
 	struct files_struct *files;
