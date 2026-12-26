@@ -142,7 +142,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-${{ needs.prepare.outputs.ddk_release }}
+      image: ghcr.io/ylarod/ddk-min@${{ matrix.digest }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
