@@ -142,7 +142,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/feicong/droid-ddk:${{ matrix.kmi }}
+      image: ghcr.io/ylarod/ddk:${{ matrix.kmi }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -163,15 +163,8 @@ jobs:
           LKM_KEEP_DBG: "1"
         run: |
           set -uo pipefail
-          KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
-          if [ ! -d "$KDIR" ]; then
-            echo "::warning::kdir missing, pulling via dddk"
-            dddk pull --target "$KMI" 2>&1 || true
-            if [ ! -d "$KDIR" ]; then
-              echo "::error::DDK source missing after pull"; exit 1
-            fi
-          fi
-          test -d "$KDIR" || { echo "::error::DDK dir missing: $KDIR"; exit 1; }
+          KDIR="/opt/ddk/kdir/$KMI"
+          test -d "$KDIR" || { echo "::error::DDK dir missing: $KDIR"; ls /opt/ddk/kdir; exit 1; }
           chmod +x "$GITHUB_WORKSPACE/scripts/build_modules.sh"
           bash "$GITHUB_WORKSPACE/scripts/build_modules.sh"                "$KMI" "$KDIR" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/out"
 
@@ -180,7 +173,7 @@ jobs:
           KMI: ${{ matrix.kmi }}
         run: |
           set -uo pipefail
-          KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
+          KDIR="/opt/ddk/kdir/$KMI"
           OUT="$GITHUB_WORKSPACE/out"
           FAIL=0
           for f in "$OUT"/*.ko; do

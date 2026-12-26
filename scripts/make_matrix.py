@@ -11,6 +11,8 @@ import json
 import sys
 
 DEFAULT_KMIS = [
+    'android12-5.10',
+    'android13-5.10',
     'android13-5.15',
     'android14-5.15',
     'android14-6.1',
