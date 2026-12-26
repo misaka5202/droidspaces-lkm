@@ -996,12 +996,6 @@ static struct file *__nocfi vns_proc_fget_raw_call(unsigned int fd)
 	return vns_proc_fget_raw_real ? vns_proc_fget_raw_real(fd) : NULL;
 }
 
-static pid_t vns_resolve_dfd_pid(int dfd)
-{
-	struct dentry *dentry;
-	struct file *file = NULL;
-	pid_t pid = 0;
-
 	if (dfd == AT_FDCWD) {
 		dentry = current->fs->pwd.dentry;
 	} else {
