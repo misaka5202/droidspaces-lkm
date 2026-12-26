@@ -142,7 +142,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-${{ needs.prepare.outputs.ddk_release }}
+      image: ghcr.io/feicong/droid-ddk:${{ matrix.kmi }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -163,7 +163,7 @@ jobs:
           LKM_KEEP_DBG: "1"
         run: |
           set -uo pipefail
-          KDIR="/opt/ddk/kdir/$KMI"
+          KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
           if [ ! -d "$KDIR" ]; then
             echo "::warning::kdir missing, building from /opt/ddk/src/$KMI"
             SRC="/opt/ddk/src/$KMI"
@@ -186,7 +186,7 @@ jobs:
           KMI: ${{ matrix.kmi }}
         run: |
           set -uo pipefail
-          KDIR="/opt/ddk/kdir/$KMI"
+          KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
           OUT="$GITHUB_WORKSPACE/out"
           FAIL=0
           for f in "$OUT"/*.ko; do
