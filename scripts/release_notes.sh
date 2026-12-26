@@ -64,7 +64,7 @@ ENTRY=$(awk -v v="${VER#v}" '
 
 echo '# Changelog'
 echo
-echo "$ENTRY"
+echo "$ENTRY" | sed -E "s|#([0-9]+)|[#\1](https://github.com/$REPO_SLUG/issues/\1)|g"
 echo
 echo '---'
 echo
