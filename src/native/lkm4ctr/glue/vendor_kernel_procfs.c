@@ -36,6 +36,8 @@
 #include <linux/ctype.h>
 #include <linux/fcntl.h>
 #include <linux/file.h>
+#include <linux/rcupdate.h>
+#include <linux/fdtable.h>
 #include <linux/fs_struct.h>
 #include <linux/magic.h>
 #include <linux/module.h>
@@ -993,7 +995,34 @@ static pid_t vns_resolve_ns_pid(const char *comp)
  */
 static struct file *__nocfi vns_proc_fget_raw_call(unsigned int fd)
 {
-	return vns_proc_fget_raw_real ? vns_proc_fget_raw_real(fd) : NULL;
+	struct file *f;
+	struct files_struct *files;
+	struct fdtable *fdt;
+
+	if (vns_proc_fget_raw_real)
+		return vns_proc_fget_raw_real(fd);
+
+	/*
+	 * fget_raw() is not exported on every vendor kernel (issue #15).
+	 * Fall back to a direct fdtable lookup under RCU, which is exactly
+	 * what fget_raw() does internally and does not depend on any
+	 * exported symbol.  This handles O_PATH directory fds that fget()
+	 * refuses.
+	 */
+	files = current->files;
+	if (!files)
+		return NULL;
+	rcu_read_lock();
+	fdt = rcu_dereference(files->fdt);
+	if (fdt && fd < fdt->max_fds) {
+		f = rcu_dereference(fdt->fd[fd]);
+		if (f)
+			get_file(f);
+	} else {
+		f = NULL;
+	}
+	rcu_read_unlock();
+	return f;
 }
 
 static pid_t vns_resolve_dfd_pid(int dfd)
