@@ -47,6 +47,8 @@
 #include <linux/uidgid.h>
 #include <linux/capability.h>
 #include <linux/securebits.h>
+#include <linux/sched.h>
+#include <linux/prctl.h>
 #include <asm/ptrace.h>
 
 #include "../vendor/vendor_kernel.h"
@@ -66,6 +68,7 @@ static long (*real_sys_setregid)(const struct pt_regs *regs);
 static long (*real_sys_setresuid)(const struct pt_regs *regs);
 static long (*real_sys_setresgid)(const struct pt_regs *regs);
 static long (*real_sys_setgroups)(const struct pt_regs *regs);
+static long (*real_sys_prctl)(const struct pt_regs *regs);
 
 static struct group_info *(*vns_groups_alloc)(int);
 static void (*vns_groups_free)(struct group_info *);
@@ -87,6 +90,7 @@ static const char * const vendor_kernel_setregid_names[] = VNS_USERNS_SYSCALL_NA
 static const char * const vendor_kernel_setresuid_names[] = VNS_USERNS_SYSCALL_NAMES("setresuid");
 static const char * const vendor_kernel_setresgid_names[] = VNS_USERNS_SYSCALL_NAMES("setresgid");
 static const char * const vendor_kernel_setgroups_names[] = VNS_USERNS_SYSCALL_NAMES("setgroups");
+static const char * const vendor_kernel_prctl_names[] = VNS_USERNS_SYSCALL_NAMES("prctl");
 
 #if defined(CONFIG_ARM64)
 static unsigned long vns_userns_arg0(const struct pt_regs *regs) { return regs->regs[0]; }
@@ -495,6 +499,35 @@ int vns_userns_setgroups_prepare(void)
 	return 0;
 }
 
+/*
+ * CONFIG_USER_NS=n makes seccomp_set_mode_filter() check
+ * ns_capable_noaudit(current_user_ns(), CAP_SYS_ADMIN), and current_user_ns()
+ * is always the real init namespace there.  A container task running in a
+ * vendored user namespace therefore cannot install a filter unless
+ * no_new_privs is set -- but the container runtime never asks for it.
+ * Raise no_new_privs for the caller right before the filter is installed so
+ * the seccomp path succeeds exactly like it does on a CONFIG_USER_NS=y
+ * kernel.
+ */
+static long vendor_kernel_hook_prctl(const struct pt_regs *regs)
+{
+	struct user_namespace *ns = vns_current_user_ns();
+	struct pt_regs regs_copy = *regs;
+	long ret;
+
+	if ((int)vns_userns_arg0(regs) != PR_SET_SECCOMP ||
+	    ns == vns_real_init_user_ns ||
+	    !vns_user_ns_is_vendored(ns))
+		return real_sys_prctl(regs);
+
+	vns_userns_set_arg0(&regs_copy, PR_SET_NO_NEW_PRIVS);
+	vns_userns_set_arg1(&regs_copy, 1);
+	vns_userns_set_arg2(&regs_copy, 0);
+	ret = real_sys_prctl(&regs_copy);
+	if (ret)
+		return ret;
+	return real_sys_prctl(regs);
+}
 static struct shadow_hook vendor_kernel_getuid_hook =
 	SHADOW_HOOK(vendor_kernel_getuid_names, vendor_kernel_hook_getuid, &real_sys_getuid);
 static struct shadow_hook vendor_kernel_geteuid_hook =
@@ -521,6 +554,8 @@ static struct shadow_hook vendor_kernel_setresgid_hook =
 	SHADOW_HOOK(vendor_kernel_setresgid_names, vendor_kernel_hook_setresgid, &real_sys_setresgid);
 static struct shadow_hook vendor_kernel_setgroups_hook =
 	SHADOW_HOOK(vendor_kernel_setgroups_names, vendor_kernel_hook_setgroups, &real_sys_setgroups);
+static struct shadow_hook vendor_kernel_prctl_hook =
+	SHADOW_HOOK(vendor_kernel_prctl_names, vendor_kernel_hook_prctl, &real_sys_prctl);
 
 struct shadow_hook *vendor_kernel_userns_hooks[] = {
 	&vendor_kernel_getuid_hook,
@@ -536,5 +571,6 @@ struct shadow_hook *vendor_kernel_userns_hooks[] = {
 	&vendor_kernel_setresuid_hook,
 	&vendor_kernel_setresgid_hook,
 	&vendor_kernel_setgroups_hook,
+	&vendor_kernel_prctl_hook,
 	NULL,
 };
