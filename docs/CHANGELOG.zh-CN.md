@@ -15,6 +15,23 @@
 `10001`–`10003` 这种小数字；如果新版本还用 `100`，KernelSU 更新器会认为
 100 < 10003 而不推送更新。日期编码天然单调递增，不会再因为版本号重置而倒退。
 
+## v0.2.3 - 2026-12-26
+
+### 修复
+
+- **setgroups 仿真**：安装组前检查 `USERNS_SETGROUPS_ALLOWED`；`groups_alloc()`
+  返回 `ERR_PTR(-EINVAL)` 而非 NULL，改用 `IS_ERR_OR_NULL` 判定；通过
+  `__nocfi` 包装调用 `put_group_info()` 而非 `groups_free()` 以平衡引用。
+  修复无 `CONFIG_USER_NS` 内核上 `proc_pid_status` 的内核 panic。
+- **fget_raw**：procfs id-map 路径和 idmap-mount 路径在内核不导出 `fget_raw`
+  时 fallback 到 `file_lock` 保护下的 fdtable 直接查找，模块可正常加载，
+  `bwrap` 和 idmapped mount 在厂商内核上可用（issue #15, #17）。
+
+### 变更
+
+- VM 测试 `procns` 增加 dirfd 相对的 id-map 打开用例
+  （`openat(dirfd, "uid_map" / "gid_map")`）。
+
 ## v0.2.2 - 2026-12-25
 
 ### 修复

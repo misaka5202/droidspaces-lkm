@@ -6,6 +6,26 @@ This is the English changelog. The Chinese changelog is
 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md). Version numbering rationale is
 documented there as well.
 
+## 0.2.3 - 2026-12-26
+
+### Fixed
+
+- setgroups emulation: check `USERNS_SETGROUPS_ALLOWED` before installing
+  groups; use `IS_ERR_OR_NULL` for `groups_alloc()` (which returns
+  `ERR_PTR(-EINVAL)` for size 0, not NULL); call `put_group_info()` via a
+  `__nocfi` wrapper instead of `groups_free()` to balance the reference
+  taken by `set_current_groups()`. Fixes the kernel panic in
+  `proc_pid_status` on kernels without `CONFIG_USER_NS`.
+- fget_raw: both the procfs id-map path and the idmap-mount path now fall
+  back to a direct fdtable lookup (under `file_lock`) when the kernel does
+  not export `fget_raw`, so the module loads and `bwrap`/idmapped mounts
+  work on vendor kernels (issue #15, #17).
+
+### Changed
+
+- VM test `procns` covers dirfd-relative id-map opens
+  (`openat(dirfd, "uid_map" | "gid_map")`).
+
 ## 0.2.2 - 2026-12-25
 
 ### Fixed
