@@ -30,6 +30,7 @@
 #include <linux/namei.h>
 #include <linux/file.h>
 #include <linux/fdtable.h>
+#include <linux/rcupdate.h>
 #include <linux/capability.h>
 #include <linux/security.h>
 #include <linux/cred.h>
@@ -668,6 +669,36 @@ retry_deleg:
 #endif /* DROID_IDMAP_VFS_BUILT */
 
 #if DROID_IDMAP_VFS_BUILT && defined(CONFIG_ARM64)
+/*
+ * Resolve an fd to a struct file, handling O_PATH fds that fget() refuses.
+ * Uses the exported fget_raw() when available; falls back to a direct
+ * fdtable lookup under RCU on vendor kernels that do not export it.
+ */
+static struct file *droid_fget_raw(unsigned int fd)
+{
+	struct file *f;
+	struct files_struct *files;
+	struct fdtable *fdt;
+
+	if (droid_fget_raw_fn)
+		return droid_fget_raw_fn(fd);
+
+	files = current->files;
+	if (!files)
+		return NULL;
+	rcu_read_lock();
+	fdt = rcu_dereference(files->fdt);
+	if (fdt && fd < fdt->max_fds) {
+		f = rcu_dereference(fdt->fd[fd]);
+		if (f)
+			get_file(f);
+	} else {
+		f = NULL;
+	}
+	rcu_read_unlock();
+	return f;
+}
+
 static long droid_mount_setattr_idmap(const struct pt_regs *regs)
 {
 	unsigned long fd = regs->regs[0];
@@ -715,11 +746,14 @@ static long droid_mount_setattr_idmap(const struct pt_regs *regs)
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	/* open_tree() returns an O_PATH file; fget() rejects FMODE_PATH. */
-	/* fget_raw() is not exported on every vendor kernel; resolve it at runtime. */
-	if (!droid_fget_raw_fn)
+	if (attr.propagation)
 		return -EOPNOTSUPP;
-	file = droid_fget_raw_fn(fd);
+	if (attr.userns_fd > INT_MAX)
+		return -EINVAL;
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
+
+	file = droid_fget_raw(fd);
 	if (!file)
 		return -EBADF;
 	if (!(file->f_mode & FMODE_PATH) ||
@@ -918,11 +952,12 @@ int vns_idmap_vfs_init(void)
 	if (!droid_proc_ns_file_fn)
 		LKM4CTR_WARN(DROID_IDMAP_VFS_TAG,
 			     "idmap vfs: proc_ns_file not resolved");
-	droid_fget_raw_fn =
-		(struct file *(*)(unsigned int))shadow_hook_resolve("fget_raw");
+	/* fget_raw() is resolved at runtime when available; the idmap path
+	 * falls back to a direct fdtable lookup on kernels that do not
+	 * export it, so a missing symbol no longer disables the shim. */
 	if (!droid_fget_raw_fn)
 		LKM4CTR_WARN(DROID_IDMAP_VFS_TAG,
-			     "idmap vfs: fget_raw not resolved");
+			     "idmap vfs: fget_raw not resolved; using fdtable fallback");
 	droid_security_inode_killpriv_fn =
 		(int (*)(struct user_namespace *, struct dentry *))
 		shadow_hook_resolve("security_inode_killpriv");
@@ -971,7 +1006,7 @@ int vns_idmap_vfs_init(void)
 	    !real_generic_permission || !real_inode_owner_or_capable ||
 	    !real_inode_permission ||
 	    !real_inode_init_owner || !real_setattr_prepare ||
-	    !real_setattr_copy || !real_chown_common || !droid_fget_raw_fn ||
+	    !real_setattr_copy || !real_chown_common ||
 	    !droid_inode_newsize_ok_fn || !droid_notify_change_fn) {
 		LKM4CTR_WARN(DROID_IDMAP_VFS_TAG,
 			     "idmap vfs: incomplete hook set (%d installed), disabling",
