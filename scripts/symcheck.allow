@@ -245,7 +245,6 @@ ethtool_op_get_link
 fd_install
 fdget
 fget
-fget_raw
 filemap_splice_read
 filp_close
 find_get_pid
