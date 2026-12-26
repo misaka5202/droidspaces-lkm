@@ -31,6 +31,8 @@
 #include <linux/file.h>
 #include <linux/fdtable.h>
 #include <linux/rcupdate.h>
+#include <linux/spinlock.h>
+#include <linux/lockdep.h>
 #include <linux/capability.h>
 #include <linux/security.h>
 #include <linux/cred.h>
@@ -686,16 +688,17 @@ static struct file *droid_fget_raw(unsigned int fd)
 	files = current->files;
 	if (!files)
 		return NULL;
-	rcu_read_lock();
-	fdt = rcu_dereference(files->fdt);
+	spin_lock(&files->file_lock);
+	fdt = files_fdtable(files);
 	if (fdt && fd < fdt->max_fds) {
-		f = rcu_dereference(fdt->fd[fd]);
+		f = rcu_dereference_protected(fdt->fd[fd],
+			lockdep_is_held(&files->file_lock));
 		if (f)
 			get_file(f);
 	} else {
 		f = NULL;
 	}
-	rcu_read_unlock();
+	spin_unlock(&files->file_lock);
 	return f;
 }
 
@@ -952,6 +955,8 @@ int vns_idmap_vfs_init(void)
 	if (!droid_proc_ns_file_fn)
 		LKM4CTR_WARN(DROID_IDMAP_VFS_TAG,
 			     "idmap vfs: proc_ns_file not resolved");
+	droid_fget_raw_fn =
+		(struct file *(*)(unsigned int))shadow_hook_resolve("fget_raw");
 	/* fget_raw() is resolved at runtime when available; the idmap path
 	 * falls back to a direct fdtable lookup on kernels that do not
 	 * export it, so a missing symbol no longer disables the shim. */

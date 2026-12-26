@@ -452,7 +452,7 @@ static long vendor_kernel_hook_setresgid(const struct pt_regs *regs)
  * namespace.  Do the check against the task's own namespace and install the
  * translated groups through set_current_groups() instead.
  */
-static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
+static void __nocfi vns_put_group_info(struct group_info *gi);
 {
 	struct user_namespace *ns = vns_current_user_ns();
 	int gidsetsize = (int)vns_userns_arg0(regs);
@@ -489,8 +489,20 @@ static long vendor_kernel_hook_setgroups(const struct pt_regs *regs)
 	}
 	ret = vns_set_current_groups(gi);
 out:
-	put_group_info(gi);
+	vns_put_group_info(gi);
 	return ret;
+}
+
+/*
+ * put_group_info() is a macro that expands to groups_free() when the
+ * refcount hits zero.  groups_free is not exported on every vendor kernel,
+ * so redefine it to our resolved pointer for the duration of this call.
+ */
+static void __nocfi vns_put_group_info(struct group_info *gi)
+{
+#define groups_free(g) vns_groups_free(g)
+	put_group_info(gi);
+#undef groups_free
 }
 
 int vns_userns_setgroups_prepare(void)

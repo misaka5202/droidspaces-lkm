@@ -47,6 +47,7 @@
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/lockdep.h>
 #include <linux/version.h>
 #include <linux/user_namespace.h>
 #include <asm/ptrace.h>
@@ -1004,24 +1005,24 @@ static struct file *__nocfi vns_proc_fget_raw_call(unsigned int fd)
 
 	/*
 	 * fget_raw() is not exported on every vendor kernel (issue #15).
-	 * Fall back to a direct fdtable lookup under RCU, which is exactly
-	 * what fget_raw() does internally and does not depend on any
-	 * exported symbol.  This handles O_PATH directory fds that fget()
-	 * refuses.
+	 * Fall back to a direct fdtable lookup under files->file_lock so
+	 * the table and the file pointer are stable and get_file() races
+	 * with a concurrent close are avoided.
 	 */
 	files = current->files;
 	if (!files)
 		return NULL;
-	rcu_read_lock();
-	fdt = rcu_dereference(files->fdt);
+	spin_lock(&files->file_lock);
+	fdt = files_fdtable(files);
 	if (fdt && fd < fdt->max_fds) {
-		f = rcu_dereference(fdt->fd[fd]);
+		f = rcu_dereference_protected(fdt->fd[fd],
+			lockdep_is_held(&files->file_lock));
 		if (f)
 			get_file(f);
 	} else {
 		f = NULL;
 	}
-	rcu_read_unlock();
+	spin_unlock(&files->file_lock);
 	return f;
 }
 

@@ -48,7 +48,7 @@ on:
         description: 'DDK 镜像 release 标签 / DDK image release tag'
         required: false
         type: string
-        default: '20260313'
+        default: '20260828'
       package:
         description: '是否打包模块 zip 与源码快照（只有发布需要）/ Package the module zip and source snapshot (release only)'
         required: false
@@ -77,7 +77,7 @@ on:
         description: 'DDK 镜像 release 标签 / DDK image release tag'
         required: false
         type: string
-        default: '20260313'
+        default: '20260828'
       # A manual full run usually wants the zip too; this switch only controls packaging,
       # not releasing: releases always go through release.yml on a tag.
       #
@@ -142,7 +142,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-20260313
+      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}-${{ needs.prepare.outputs.ddk_release }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -164,7 +164,7 @@ jobs:
         run: |
           set -uo pipefail
           KDIR="/opt/ddk/kdir/$KMI"
-          test -d "$KDIR" || { echo "::error::DDK dir missing: $KDIR"; ls /opt/ddk/kdir; exit 1; }
+          test -d "$KDIR" || { echo "::error::DDK 目录不存在 / DDK dir missing: $KDIR"; ls /opt/ddk/kdir; exit 1; }
           chmod +x "$GITHUB_WORKSPACE/scripts/build_modules.sh"
           bash "$GITHUB_WORKSPACE/scripts/build_modules.sh"                "$KMI" "$KDIR" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/out"
 
