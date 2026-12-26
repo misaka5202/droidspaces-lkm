@@ -165,10 +165,10 @@ jobs:
           set -uo pipefail
           KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
           if [ ! -d "$KDIR" ]; then
-            echo "::warning::kdir missing, building from /opt/ddk/src/$KMI"
-            SRC="/opt/ddk/src/$KMI"
+            echo "::warning::kdir missing, building from /opt/droid-ddk/src/$KMI"
+            SRC="/opt/droid-ddk/src/$KMI"
             if [ ! -d "$SRC" ]; then
-              echo "::error::DDK source missing: $SRC"; ls /opt/ddk/src/ 2>/dev/null; exit 1
+              echo "::error::DDK source missing: $SRC"; ls /opt/droid-ddk/src/ 2>/dev/null; exit 1
             fi
             mkdir -p "$KDIR"
             pushd "$SRC"
