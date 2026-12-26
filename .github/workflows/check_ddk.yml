@@ -1,0 +1,18 @@
+name: Check DDK
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ylarod/ddk-min:android14-6.1-20261202
+    steps:
+      - name: Check
+        run: |
+          echo "=== /opt/ddk ==="
+          ls -la /opt/ddk/ 2>/dev/null || echo "no /opt/ddk"
+          echo "=== /opt/ddk/kdir ==="
+          ls /opt/ddk/kdir/ 2>/dev/null || echo "no kdir"
+          echo "=== test -d ==="
+          test -d /opt/ddk/kdir/android14-6.1 && echo "EXISTS" || echo "MISSING"
+          echo "=== find gki_defconfig ==="
+          find /opt -name "gki_defconfig" 2>/dev/null | head -5
