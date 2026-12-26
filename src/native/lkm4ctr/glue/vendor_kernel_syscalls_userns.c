@@ -99,6 +99,8 @@ static unsigned long vns_userns_arg2(const struct pt_regs *regs) { return regs->
 static void vns_userns_set_arg0(struct pt_regs *regs, unsigned long v) { regs->regs[0] = v; }
 static void vns_userns_set_arg1(struct pt_regs *regs, unsigned long v) { regs->regs[1] = v; }
 static void vns_userns_set_arg2(struct pt_regs *regs, unsigned long v) { regs->regs[2] = v; }
+static void vns_userns_set_arg3(struct pt_regs *regs, unsigned long v) { regs->regs[3] = v; }
+static void vns_userns_set_arg4(struct pt_regs *regs, unsigned long v) { regs->regs[4] = v; }
 #elif defined(CONFIG_X86_64)
 static unsigned long vns_userns_arg0(const struct pt_regs *regs) { return regs->di; }
 static unsigned long vns_userns_arg1(const struct pt_regs *regs) { return regs->si; }
@@ -106,6 +108,8 @@ static unsigned long vns_userns_arg2(const struct pt_regs *regs) { return regs->
 static void vns_userns_set_arg0(struct pt_regs *regs, unsigned long v) { regs->di = v; }
 static void vns_userns_set_arg1(struct pt_regs *regs, unsigned long v) { regs->si = v; }
 static void vns_userns_set_arg2(struct pt_regs *regs, unsigned long v) { regs->dx = v; }
+static void vns_userns_set_arg3(struct pt_regs *regs, unsigned long v) { regs->cx = v; }
+static void vns_userns_set_arg4(struct pt_regs *regs, unsigned long v) { regs->r8 = v; }
 #else
 #error "vendor_kernel: unsupported architecture"
 #endif
@@ -523,6 +527,14 @@ static long vendor_kernel_hook_prctl(const struct pt_regs *regs)
 	vns_userns_set_arg0(&regs_copy, PR_SET_NO_NEW_PRIVS);
 	vns_userns_set_arg1(&regs_copy, 1);
 	vns_userns_set_arg2(&regs_copy, 0);
+	/*
+	 * PR_SET_NO_NEW_PRIVS rejects the call with -EINVAL unless
+	 * arg3/arg4/arg5 are all zero.  The registers still hold the
+	 * PR_SET_SECCOMP arguments (prog pointer in arg3), so they have to
+	 * be cleared explicitly.
+	 */
+	vns_userns_set_arg3(&regs_copy, 0);
+	vns_userns_set_arg4(&regs_copy, 0);
 	ret = real_sys_prctl(&regs_copy);
 	if (ret)
 		return ret;
