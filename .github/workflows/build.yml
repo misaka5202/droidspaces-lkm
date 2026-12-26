@@ -165,17 +165,11 @@ jobs:
           set -uo pipefail
           KDIR="/opt/droid-ddk/kdir/linux-amd64/$KMI"
           if [ ! -d "$KDIR" ]; then
-            echo "::warning::kdir missing, building from /opt/droid-ddk/src/$KMI"
-            SRC="/opt/droid-ddk/src/$KMI"
-            if [ ! -d "$SRC" ]; then
-              echo "::error::DDK source missing: $SRC"; ls /opt/droid-ddk/src/ 2>/dev/null; exit 1
+            echo "::warning::kdir missing, pulling via dddk"
+            dddk pull --target "$KMI" 2>&1 || true
+            if [ ! -d "$KDIR" ]; then
+              echo "::error::DDK source missing after pull"; exit 1
             fi
-            mkdir -p "$KDIR"
-            pushd "$SRC"
-            make O="$KDIR" gki_defconfig
-            scripts/config --file "$KDIR/.config" -d LTO_CLANG -e LTO_NONE -d LTO_CLANG_THIN -d LTO_CLANG_FULL
-            make O="$KDIR" modules_prepare
-            popd
           fi
           test -d "$KDIR" || { echo "::error::DDK dir missing: $KDIR"; exit 1; }
           chmod +x "$GITHUB_WORKSPACE/scripts/build_modules.sh"
